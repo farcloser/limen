@@ -310,7 +310,7 @@ paths fails at checkout, "unable to create file … Operation not permitted" the
 reset index file" (farcloser/onboarding, which tracks
 `home/.zshrc` and three siblings, 2026-10-18); a repository with submodules fails the same
 way on `.gitmodules`; a build that unpacks an archive carrying `.vscode/settings.json` fails
-at that file (forkcloser/openssh). A sparse worktree that leaves those paths out is the
+at that file (packcloser/openssh). A sparse worktree that leaves those paths out is the
 workaround for a checkout; the rule itself is upstream's, and not a setting. A submodule's
 content is out of reach altogether: `git submodule update` and a `git clone` into the
 submodule's path both write a `.git/config`, and the clone copies template hooks, all

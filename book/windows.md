@@ -142,7 +142,7 @@ argument that looks like a Unix path into a Windows one
 Arguments"). A linker option spelled with a slash is such an argument: lld's `/Brepro`,
 passed as `-Wl,/Brepro`, reached zig on both Windows legs as
 `C:/Program Files/Git/Brepro`
-(https://github.com/forkcloser/testbin/actions/runs/43678015614). This is the shell doing
+(https://github.com/packcloser/testbin/actions/runs/43678015614). This is the shell doing
 what it documents, not a defect, so the rule is ours: **no value a recipe hands to a native
 program begins with a slash.** Where the tool has another spelling, that one is used
 (`-Brepro`); where it has none, `MSYS2_ARG_CONV_EXCL` names the argument the shell leaves

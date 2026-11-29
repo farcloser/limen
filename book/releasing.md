@@ -87,19 +87,19 @@ the interface (`just do release`); this chapter is its rules and its lanes.
     not in its path. A command-line binary a peer evaluates is signed the same way and not
     notarized: Taciturn's agent admits the bot key's clients by a code requirement anchored
     on the team's Developer ID and the binary's identifier (path globs until
-    https://github.com/forkcloser/taciturn/issues/38), so forkcloser/openssh's `ssh` and
-    `ssh-keygen` carry that identity (https://github.com/forkcloser/openssh/issues/61), and
+    https://github.com/forkcloser/taciturn/issues/38), so packcloser/openssh's `ssh` and
+    `ssh-keygen` carry that identity (https://github.com/packcloser/openssh/issues/61), and
     an ad hoc signature would give the requirement nothing to anchor on. Hardened runtime
     goes on with the identity, since it is what keeps another process from injecting code
     into the binary or attaching to it, the attack the requirement is there to stop. Its
     library validation also refuses a library signed by another team, so a binary that loads
     a library its user names (a PKCS#11 provider, a security-key middleware: a YubiKey is
-    what forkcloser/openssh is for) carries one exception, named in its entitlements,
+    what packcloser/openssh is for) carries one exception, named in its entitlements,
     `com.apple.security.cs.disable-library-validation`, and keeps the rest of the hardened
     runtime; the cost is that a library planted by the same user runs inside a process the
     requirement admits. A release that carries a peer-evaluated binary signs every binary in
     it with the identity, one signing loop in the one job that holds the credential
-    (forkcloser/openssh's `scp` and `ssh-add` with its `ssh`). A command-line binary in a
+    (packcloser/openssh's `scp` and `ssh-add` with its `ssh`). A command-line binary in a
     release with none is neither signed nor notarized: hermetic's download carries no
     quarantine attribute, so Gatekeeper never consults a notarization for it, nothing reads
     its identity, and a long-lived Apple certificate does not belong in lanes that are

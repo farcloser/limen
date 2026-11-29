@@ -500,7 +500,7 @@ executed code, or Go stops preempting with signals on amd64. Not reported upstre
 
 ## CSCore's FLAC decoder reads past its buffer on a stream cut off inside a frame
 
-**Symptom.** `cscoreflac`, forkcloser/testbin's program around
+**Symptom.** `cscoreflac`, packcloser/testbin's program around
 [CSCore](https://github.com/filoe/cscore)'s FLAC decoder, dies on a stream that ends inside a
 frame: no message of its own, a nonzero exit status, and the .NET runtime's report of an
 `AccessViolationException` in `FlacPartitionedRice.ReadFlacRiceBlock`. A stream that merely
@@ -514,8 +514,8 @@ does not deliver to a `catch`: the process is terminated.
 
 **Workaround.** None inside the program, since the failure cannot be caught: `cscoreflac` lets
 the process die, and its nonzero exit status is the refusal
-([its README](https://github.com/forkcloser/testbin/blob/main/cscoreflac/README.md),
-https://github.com/forkcloser/testbin/pull/26). A caller reads the status, never the message,
+([its README](https://github.com/packcloser/testbin/blob/main/cscoreflac/README.md),
+https://github.com/packcloser/testbin/pull/26). A caller reads the status, never the message,
 which on this path is the runtime's. What CSCore gets wrong quietly the program does make up
 for: a frame it skips and a 32-bit stream it returns nothing for are caught by holding the
 output to the frame count STREAMINFO declares.
@@ -526,11 +526,11 @@ reported upstream yet.
 ## Symphonia's FLAC decoder returns wrong samples for a 32-bit stereo stream
 
 **Symptom.** A 32-bit stereo stream decodes to other samples than were encoded, with no
-error. forkcloser/testbin's `symphonia` program, around
+error. packcloser/testbin's `symphonia` program, around
 [Symphonia](https://github.com/pdeljanov/Symphonia)'s decoder, returned `flac`'s 32-bit
 encoding of raw PCM with bytes that differ from the input from the 65537th on, and exit
 status 0, on Linux, macOS and Windows
-([run 44241471317](https://github.com/forkcloser/testbin/actions/runs/44241471317/job/134590146011));
+([run 44241471317](https://github.com/packcloser/testbin/actions/runs/44241471317/job/134590146011));
 the 8, 16 and 24-bit encodings of the same bytes came back exact. Another input of the same
 kind came back right: it depends on the data.
 
@@ -590,8 +590,8 @@ tag's push is older than the cooldown. Not reported upstream yet.
 at the link, whatever the host: `lld-link: error: undefined symbol: _Unwind_Resume`, and the
 same for `_Unwind_RaiseException`, `_GCC_specific_handler` and the other `_Unwind_*`
 symbols. The other targets build, `x86_64-pc-windows-gnu` among them. Met on
-forkcloser/testbin's toolchain bump, on its one gnullvm target
-(https://github.com/forkcloser/testbin/actions/runs/43596391530/job/132451692363).
+packcloser/testbin's toolchain bump, on its one gnullvm target
+(https://github.com/packcloser/testbin/actions/runs/43596391530/job/132451692363).
 
 **Cause.** Three parts, none of them wrong alone. rustc stopped naming the unwind library
 for these targets and left it to the C driver: the target's pre-link arguments went from
@@ -682,9 +682,9 @@ upstream.
 ## cargo relinks nothing when only `SOURCE_DATE_EPOCH` changes
 
 **Symptom.** A Windows executable built in a target directory kept from an earlier commit is
-not the one a build from nothing makes. In forkcloser/testbin a rebuild of the commit failed
+not the one a build from nothing makes. In packcloser/testbin a rebuild of the commit failed
 on the four Windows archives of its two Rust tools and on nothing else
-(https://github.com/forkcloser/testbin/pull/76).
+(https://github.com/packcloser/testbin/pull/76).
 
 **Cause.** lld stamps a PE file's time from `SOURCE_DATE_EPOCH`, which a reproducible build
 sets to the commit's time. cargo does not count that variable among a link's inputs: with
@@ -701,7 +701,7 @@ either way. Not reported upstream yet.
 
 **Symptom.** Two builds of one Rust tool for `aarch64-apple-darwin`, from two directories on
 one host, differ by 48 bytes: the `LC_UUID` load command and the code signature over it
-(https://github.com/forkcloser/testbin/pull/76).
+(https://github.com/packcloser/testbin/pull/76).
 
 **Cause.** With `strip = true`, rustc strips an Apple target's binary with an external
 utility once the link is done, where on other targets the linker strips
@@ -718,8 +718,8 @@ image, and the two builds are the same bytes.
 
 **Symptom.** A binary built with `zig cc` and no debug flag is not the same bytes twice. A
 Linux binary names the checkout and zig's own library directory, 460 paths in one of
-forkcloser/testbin's tools; Darwin and Windows binaries differ from one run to the next in
-one directory (https://github.com/forkcloser/testbin/pull/76).
+packcloser/testbin's tools; Darwin and Windows binaries differ from one run to the next in
+one directory (https://github.com/packcloser/testbin/pull/76).
 
 **Cause.** `zig cc` compiles with debug information unless told otherwise, and links the
 debug information of the runtime libraries it builds on the machine.
@@ -733,7 +733,7 @@ reported upstream yet.
 
 **Symptom.** On the Windows runners `just do lint converge` reports every NuGet lock file as
 not what the recipe makes: the recipe's output ends its lines CRLF and the tree holds LF
-(https://github.com/forkcloser/testbin/pull/69).
+(https://github.com/packcloser/testbin/pull/69).
 
 **Cause.** NuGet writes the lock file as indented JSON through a `StreamWriter`
 ([PackagesLockFileFormat.cs](https://github.com/NuGet/NuGet.Client/blob/aa539166b2ff5abf970ee44281d73c96e3dbaa1a/src/NuGet.Core/NuGet.ProjectModel/ProjectLockFile/PackagesLockFileFormat.cs)),
@@ -1095,12 +1095,12 @@ and each keeps its body where the platform has no `freezero(3)` or `recallocarra
 macOS among them. `LICENSE` holds Yubico's notice alone
 ([LICENSE](https://github.com/Yubico/libfido2/blob/b974e7cf2ee7392134cc12c08b76a068cf250dd8/LICENSE)).
 
-**Workaround.** A notices file is not taken from upstream's. forkcloser/openssh, which
+**Workaround.** A notices file is not taken from upstream's. packcloser/openssh, which
 links libfido2 statically, writes its package's notices from the headers of the sources it
 links
-([notices.sh](https://github.com/forkcloser/openssh/blob/ef44d88f08daad0f570cd9a5e8d40a1bae1c8e2f/notices.sh)),
+([notices.sh](https://github.com/packcloser/openssh/blob/ef44d88f08daad0f570cd9a5e8d40a1bae1c8e2f/notices.sh)),
 and its package test fails a `NOTICES` that does not name him
-([test-binary.sh](https://github.com/forkcloser/openssh/blob/ef44d88f08daad0f570cd9a5e8d40a1bae1c8e2f/test-binary.sh#L169-L183)).
+([test-binary.sh](https://github.com/packcloser/openssh/blob/ef44d88f08daad0f570cd9a5e8d40a1bae1c8e2f/test-binary.sh#L169-L183)).
 The general rule is the one the finding teaches: a project's licence file is its authors'
 summary, and what a redistributor owes is in the headers of what it ships.
 
