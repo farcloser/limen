@@ -336,6 +336,51 @@ instruction in the code.
 **Lifts when** a Go release puts the second read back behind its test: the program above
 then prints its answer. Not reported upstream.
 
+## Go's runtime leaves a recovered fault's context too little room below the stack (Windows, amd64)
+
+**Symptom.** A Windows leg on amd64 dies at random, in a package with nothing wrong in it:
+`fatal error: found pointer to free object`, `marked free object in span`, `s.allocCount !=
+s.nelems`, `unexpected return pc`, `fatal error: fault`, or an exit with no word at all. A
+rerun passes, or dies in another package. Whether it happens is decided by the machine the
+job lands on: a host whose processor has AMX and whose Windows has that state switched on,
+a minority of GitHub's hosted Windows pool. forkcloser/go-telemetry's suite, run in a loop
+on sixteen `windows-2025` machines on 2026-11-29
+(https://github.com/forkcloser/go-telemetry/actions/runs/46286707529, each job printing its
+processor and its count): on the Xeon 6973P-C 51 runs died of 135, and on one Xeon Platinum
+8573C 88 of 146; on two other 8573C none of 244, on a Xeon Platinum 8370C none of 122, and
+on eleven AMD EPYC (7763, 9V74, 9V45) none of 1,378.
+
+**Cause.** When a thread takes a hardware fault, Windows writes the thread's context onto
+its stack before it calls the handler, and for Go that stack is the faulting goroutine's.
+The runtime keeps a fixed reserve below every goroutine stack for it, 4096 bytes, and on
+those hosts the context, with the AMX state in it, is larger than the reserve, so the
+kernel writes past the low end of the stack into whatever the heap holds there. Nothing
+fails at that moment: the fault becomes a Go panic as it should, and the garbage collector
+or a later return finds the damage. Any fault a program recovers does it, a nil pointer
+read under `recover()` being enough, and `fmt` takes one itself when it prints a nil
+pointer whose `String` or `Error` method reads through it. An ordinary `panic(...)` is no
+fault and writes nothing (https://github.com/golang/go/issues/81238, with a program that
+shows both).
+
+**Workaround.** In the code, and nowhere else: a test binary that takes no hardware fault
+never meets it. A test that needs a recovered panic panics outright, and nothing prints a
+nil pointer whose `String` or `Error` reads through it. forkcloser/go-telemetry's test was
+changed so (https://github.com/forkcloser/go-telemetry/pull/31), and the two test binaries
+were run in turn on thirty-two machines
+(https://github.com/forkcloser/go-telemetry/actions/runs/46292106250): on the one Xeon
+6973P-C among them the binary from before the change died in 90 runs of 162 and the one
+after it in none of 162, and on the thirty-one others neither died in 5,167 runs each.
+None in the recipes, and no setting: the reserve is a constant of the runtime, and the same loop under
+`GODEBUG=asyncpreemptoff=1` died as often (58 of 135 and 73 of 146 on the two machines,
+none elsewhere). A red Windows leg with one of those signatures is diagnosed by finding the
+fault its tests recover, not by running it again: the next run lands on another machine
+and says nothing.
+
+**Lifts when** a Go release sizes the reserve from the host, as
+https://go.dev/cl/828724 does; it is not merged, and its backports to both maintained lines
+are asked for (https://github.com/golang/go/issues/82977,
+https://github.com/golang/go/issues/82978).
+
 ## go-toml names a multi-byte character by its first byte
 
 **Symptom.** A TOML error about a character outside ASCII names a character the file does
