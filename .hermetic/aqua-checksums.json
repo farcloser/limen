@@ -121,31 +121,6 @@
       "algorithm": "sha256"
     },
     {
-      "id": "github_release/github.com/forkcloser/curl/v8.23.0.3/curl_8.23.0.3_darwin_arm64.tar.gz",
-      "checksum": "A83FB073C96A8D6C17AB46476BBA224F51229435FC2CCEFD0AFA5BB17B0BE640",
-      "algorithm": "sha256"
-    },
-    {
-      "id": "github_release/github.com/forkcloser/curl/v8.23.0.3/curl_8.23.0.3_linux_amd64.tar.gz",
-      "checksum": "E7AAD01BDB45CC14852C6EF9B2C010165FF6233CEAC6B2907A7340BAEEA70709",
-      "algorithm": "sha256"
-    },
-    {
-      "id": "github_release/github.com/forkcloser/curl/v8.23.0.3/curl_8.23.0.3_linux_arm64.tar.gz",
-      "checksum": "4D093D0AE0D032DB9A7631F34D368724B72102505E7572BE6A27B7399BC09E4E",
-      "algorithm": "sha256"
-    },
-    {
-      "id": "github_release/github.com/forkcloser/curl/v8.23.0.3/curl_8.23.0.3_windows_amd64.tar.gz",
-      "checksum": "899135E839EAB1DD97F366407337136461696D36C1F55B17AD1DA87D25C9A27E",
-      "algorithm": "sha256"
-    },
-    {
-      "id": "github_release/github.com/forkcloser/curl/v8.23.0.3/curl_8.23.0.3_windows_arm64.tar.gz",
-      "checksum": "90F8C03774EB3E0F9361F18B6B751E94F505E67385485336AB9B82A17660129A",
-      "algorithm": "sha256"
-    },
-    {
       "id": "github_release/github.com/git-for-windows/git/v2.56.1.windows.1/Git-2.56.1-64-bit.tar.bz2",
       "checksum": "D7D89E69855F00E73D957B513C49538A420C465C84B9D212CF1ADD400EECDF54",
       "algorithm": "sha256"
@@ -238,6 +213,31 @@
     {
       "id": "github_release/github.com/lycheeverse/lychee/lychee-v0.24.2/lychee-x86_64-unknown-linux-musl.tar.gz",
       "checksum": "73657A111819A30C47C08352896796F23D64E4EB2B3ED39B6D32149241566FC5",
+      "algorithm": "sha256"
+    },
+    {
+      "id": "github_release/github.com/packcloser/curl/v8.23.0.4/curl_8.23.0.4_darwin_arm64.tar.gz",
+      "checksum": "207732CB65F74FAA52FAF8AE3161062E22C842CA694EEB01F540F6195F662F7F",
+      "algorithm": "sha256"
+    },
+    {
+      "id": "github_release/github.com/packcloser/curl/v8.23.0.4/curl_8.23.0.4_linux_amd64.tar.gz",
+      "checksum": "4CA9C7FE74E8ED856B49BA3A53AD89C0F0893730891FFF706F95498461389F25",
+      "algorithm": "sha256"
+    },
+    {
+      "id": "github_release/github.com/packcloser/curl/v8.23.0.4/curl_8.23.0.4_linux_arm64.tar.gz",
+      "checksum": "1AC02F2D5E83337DD3CD621AFFD25EF88F978335DA752FB73CB7A5A6EE757986",
+      "algorithm": "sha256"
+    },
+    {
+      "id": "github_release/github.com/packcloser/curl/v8.23.0.4/curl_8.23.0.4_windows_amd64.tar.gz",
+      "checksum": "2EEDF74C6FC7014FEA84EA7C144C33AC4A11A74F14AC9AC0C3CEB0C5BDA52E58",
+      "algorithm": "sha256"
+    },
+    {
+      "id": "github_release/github.com/packcloser/curl/v8.23.0.4/curl_8.23.0.4_windows_arm64.tar.gz",
+      "checksum": "463F15FF954D0A98FA40588614E0821885379BA72B9EAE539E245E86F9DD066C",
       "algorithm": "sha256"
     },
     {
