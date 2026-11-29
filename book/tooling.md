@@ -226,20 +226,20 @@ the one above, and the rung is chosen deliberately, not by whatever the registry
 
 The baseline needs a curl with dependable TLS 1.3 on every platform, and no single
 trustworthy upstream channel covers them all, so curl is packaged first-party by
-`forkcloser/curl`, one package for every platform (rung 3 carrying a rung-2 import):
+`packcloser/curl`, one package for every platform (rung 3 carrying a rung-2 import):
 
 - **Windows**: rung 2 exists. The curl project itself operates
   [curl-for-win](https://github.com/curl/curl-for-win): reproducible static builds, signed
   four ways (sigstore bundle, minisign, SSH, PGP), distributed at
   `https://curl.se/windows/dl-<version>_<rev>/curl-<version>_<rev>-{win64,win64a}-mingw.tar.xz`
   (`win64` = amd64, `win64a` = arm64; a `.txt` sidecar carries the SHA256; the archive root
-  is `curl-<version>_<rev>-<cpu>-mingw/` with `bin/curl.exe`). `forkcloser/curl` imports
+  is `curl-<version>_<rev>-<cpu>-mingw/` with `bin/curl.exe`). `packcloser/curl` imports
   these artifacts, sigstore-verified in CI, which is stronger than the hand-bump ritual an
   `http`-type entry would need: the verification is a workflow step, and Renovate watches
   the curl.se index.
 - **Linux / macOS**: no rung-2 channel — curl-for-win *builds* these but does not distribute
   them (its deploy lane is windows-only; verified, not assumed). Hence rung 3:
-  `forkcloser/curl` runs curl-for-win's own build scripts at an audited commit pin for the
+  `packcloser/curl` runs curl-for-win's own build scripts at an audited commit pin for the
   linux (static musl) and macOS (arm64) legs, the same lineage as the imported windows
   binaries, every archive GitHub-attested.
 
@@ -393,7 +393,7 @@ What `.hermetic/hermetic.yaml` must carry; the manifest is **subset-pinned** ([e
   group. The seed is made on `main`, by the owner (`just do tools add golang/go <version>`,
   or `limen fix` there), never on a Renovate branch: Renovate renders `.hermetic/hermetic.yaml` on
   every run, so a line the converge added there was removed, added and removed again, the
-  branch force-pushed every minute (forkcloser/curl#50, seventeen times); on a Renovate
+  branch force-pushed every minute (packcloser/curl#50, seventeen times); on a Renovate
   branch `limen fix` leaves that file alone and `limen check` names what `main` needs. A
   repository that lags is caught twice: `GOTOOLCHAIN=local` refuses a `go.mod` ahead of the
   pin, and the security lane names the stdlib finding until the bump lands. The `go.mod`

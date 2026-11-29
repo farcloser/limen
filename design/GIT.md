@@ -3,7 +3,7 @@
 Status: **research, not a decision.** The decision is parked as
 https://github.com/farcloser/limen/issues/504; the inventory of git calls below has drifted
 since and is re-counted when it is taken up. Three questions were studied on 2026-09-20:
-building git for all three platforms the way `forkcloser/curl` builds curl; replacing git
+building git for all three platforms the way `packcloser/curl` builds curl; replacing git
 with a Go implementation; and a scoped `limen-git` covering only what limen and the shared
 recipes use. The build trials and their measurements were run that day; the inventory of
 what limen and the recipes ask of git was checked against this tree
@@ -16,7 +16,7 @@ Every other tool on the hermetic PATH is pinned by aqua or built by the pinned t
 git is the exception: Apple's Command Line Tools on macs (`/usr/bin` is on the hermetic
 PATH), Ubuntu's package on the runners, Git for Windows on windows. Three gits, three
 versions, one set of recipes parsing their output. That is the shape curl was in before
-`forkcloser/curl`, and the same question follows: what does the rig actually need, and
+`packcloser/curl`, and the same question follows: what does the rig actually need, and
 which of the three answers gives it at the least cost.
 
 ## What the rig asks of git
@@ -57,7 +57,7 @@ Trials run on 2026-09-20.
 **linux arm64.** Alpine under ossein (`docker run` through the hermetic front), git from
 the kernel.org tarball, `make` with `NO_RUST=1 NO_GETTEXT=1 NO_TCLTK=1 NO_PERL=1
 NO_PYTHON=1 NO_EXPAT=1 NO_INSTALL_HARDLINKS=1 NO_REGEX=NeedsStartEnd`, static `CFLAGS` and
-`LDFLAGS`, `CURLDIR` pointing at the curl-for-win arm64 package that `forkcloser/curl` built
+`LDFLAGS`, `CURLDIR` pointing at the curl-for-win arm64 package that `packcloser/curl` built
 (its `lib/` ships `libcurl.a` plus every dependency's static library and `include/`), and
 `CURL_LDFLAGS` naming that whole stack. Built in 15 s. Stripped: `git` 4.3 MB,
 `git-remote-http` 6.8 MB. `git version --build-options` reports our libcurl, LibreSSL and
@@ -67,7 +67,7 @@ shallow clone and `describe` work.
 **mac arm64.** Native Xcode clang against SDK libraries only, same knobs plus `NO_OPENSSL=1
 APPLE_COMMON_CRYPTO=1`, 12 to 24 s. Dynamic dependencies: libz, libiconv, libSystem,
 CoreFoundation, CoreServices; `git-remote-https` on Apple's libcurl by default, and would
-link curl-for-win's mac `libcurl.a` for hermetic TLS once `forkcloser/curl` publishes the
+link curl-for-win's mac `libcurl.a` for hermetic TLS once `packcloser/curl` publishes the
 mac dev package. An SSH-signed commit round trip verifies (`%G?` = `G`) through
 `/usr/bin/ssh-keygen`. The build machine has cargo, so the first mac build even included
 git's Rust component.
@@ -106,11 +106,11 @@ Gotchas that would shape the rig:
   clash: git's `error()` against gnulib's `error` inside libidn2. Both vanish with the
   curl-for-win libraries, which have no IDN. Lesson: link git against our libcurl, not the
   distribution's.
-- Prerequisite: `forkcloser/curl` publishes the curl-for-win dev package (`lib/` plus
+- Prerequisite: `packcloser/curl` publishes the curl-for-win dev package (`lib/` plus
   `include/`) as release assets; curl-for-win already produces it, it is what the trial
   linked.
 
-Effort: `forkcloser/curl`'s rig is 527 lines across seven files; git's would be the same
+Effort: `packcloser/curl`'s rig is 527 lines across seven files; git's would be the same
 shape with our own build script of about a hundred lines per posix leg in place of
 curl-for-win's, a `pins.yaml` entry against the kernel.org tarball (verified download; the
 maintainer's PGP `.sign` is available too), Renovate on `git/git` tags and on Git for
@@ -178,8 +178,8 @@ git reads back, which go-git does.
 - **Option A is worth it, but not now.** The case is consistency of what the recipes parse
   across three host gits, not TLS or supply chain: git's HTTPS already negotiates TLS 1.3
   everywhere, and Apple's tools and Ubuntu's package are not the weak point. The sequence if
-  pursued: `forkcloser/curl` publishes the dev package; `forkcloser/git` mirrors
-  `forkcloser/curl` (linux static in Alpine through ossein linked to our libcurl; mac native
+  pursued: `packcloser/curl` publishes the dev package; `forkcloser/git` mirrors
+  `packcloser/curl` (linux static in Alpine through ossein linked to our libcurl; mac native
   linked to curl-for-win's mac lib; windows imports MinGit with sha256 and the release
   attestation checked; `RUNTIME_PREFIX`; the smoke test is `ls-remote` over TLS 1.3 plus a
   signed-commit round trip); a registry entry in limen; OpenSSH next. Decide first whether
