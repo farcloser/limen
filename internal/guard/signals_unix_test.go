@@ -16,13 +16,16 @@ import (
 )
 
 const (
-	// answeredWithin is well under the grace a group asked to quit is given
-	// (a second), and well over what a few processes take to print a few
-	// stacks and exit.
-	answeredWithin = 600 * time.Millisecond
+	// grace is what the guard gives a group it has asked to quit. A guard
+	// that ended sooner did not wait it out, however slow the machine: the
+	// one bound these tests put on a guard's end.
+	grace = time.Second
 	// parentGone is the time given a parent to answer a request to quit and
 	// exit, before the test goes on.
 	parentGone = 150 * time.Millisecond
+	// reached is how long a test waits for a signal to have had its effect
+	// on a process, which it reads and does not time.
+	reached = 10 * time.Second
 )
 
 // What the guard does with a signal sent to it, read from outside: the guard
@@ -157,9 +160,9 @@ func TestARequestToQuitGoesToTheCommand(t *testing.T) {
 }
 
 // The request goes to every process of the group, not to its leader alone,
-// and each is given the time to say where it was: the leader's end does not
-// cut the others short. The child here has hundreds of goroutines to print
-// and its parent three; the parent is gone long before the child has done.
+// and each is given the time to answer it: the leader's end does not cut the
+// others short. The child here answers only once its parent has gone, and
+// some of the guard's readings later.
 //
 // Twice, for the two ways a guard learns that its command has ended: at
 // once, when the command writes to files, and when the last holder of its
@@ -167,12 +170,12 @@ func TestARequestToQuitGoesToTheCommand(t *testing.T) {
 func TestARequestToQuitGoesToTheWholeGroup(t *testing.T) {
 	t.Parallel()
 
-	for name, part := range both("parent of a crowded linger") {
+	for name, part := range both("parent of a late answer") {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			childStacks := filepath.Join(t.TempDir(), "stacks")
-			started, pid := startGuard(t, part, stacksEnv+"="+childStacks)
+			childAnswer := filepath.Join(t.TempDir(), "answer")
+			started, pid := startGuard(t, part, answerEnv+"="+childAnswer)
 
 			if err := started.cmd.Process.Signal(syscall.SIGQUIT); err != nil {
 				t.Fatal(err)
@@ -181,25 +184,33 @@ func TestARequestToQuitGoesToTheWholeGroup(t *testing.T) {
 			started.wait(t)
 			waitGone(t, pid)
 
-			if written := started.read(t); strings.Count(written, "SIGQUIT: quit") != 1 {
-				t.Errorf("want the parent's stacks, once:\n%.2000s", written)
+			if written := started.read(t); strings.Count(written, parentAnswered) != 1 {
+				t.Errorf("want the parent's answer, once:\n%.2000s", written)
 			}
 
-			printed, err := os.ReadFile(childStacks)
+			answered, err := os.ReadFile(childAnswer)
 			if err != nil {
 				t.Fatal(err)
 			}
 
-			if strings.Count(string(printed), "SIGQUIT: quit") != 1 {
-				t.Fatalf("the request did not reach the child:\n%.2000s", printed)
-			}
-
-			// Under the race detector a traceback can fail part way (underRace).
-			whole := strings.Count(string(printed), "guard_test.parked(")
-			if !underRace && whole != parkedGoroutines {
-				t.Errorf("the child printed %d of its %d goroutines before it was ended", whole, parkedGoroutines)
+			if strings.Count(string(answered), lateAnswer) != 1 {
+				t.Errorf("the child was ended before it had answered: it wrote %q", answered)
 			}
 		})
+	}
+}
+
+// await is a condition a test reads until it holds, or the test's end if it
+// does not come to.
+func await(t *testing.T, otherwise string, holds func() bool) {
+	t.Helper()
+
+	for deadline := time.Now().Add(reached); !holds(); {
+		if time.Now().After(deadline) {
+			t.Fatal(otherwise)
+		}
+
+		time.Sleep(10 * time.Millisecond)
 	}
 }
 
@@ -255,10 +266,8 @@ func TestAGroupThatAnswersARequestToQuitEndsTheGuardAtOnce(t *testing.T) {
 			started.wait(t)
 			waitGone(t, pid)
 
-			// Two processes with a handful of goroutines each print their
-			// stacks in milliseconds; a guard that waited out the grace
-			// would take its whole second.
-			if took := time.Since(asked); took > answeredWithin {
+			// A guard that waited out the grace would take all of it.
+			if took := time.Since(asked); took >= grace {
 				t.Errorf("the guard ended %s after the request, with a group that had answered it", took)
 			}
 		})
@@ -287,7 +296,7 @@ func TestAGuardWaitingOutAGraceStillEndsOnASignal(t *testing.T) {
 	started.wait(t)
 	waitGone(t, pid)
 
-	if took := time.Since(asked); took > answeredWithin {
+	if took := time.Since(asked); took >= grace {
 		t.Errorf("the guard ended %s after the request: it sat out the grace instead of ending on the signal", took)
 	}
 }
@@ -345,30 +354,22 @@ func TestAStoppedGuardStopsItsCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Time for the stop to reach the command, then a stretch in which a
-	// running counter would have written dozens of lines.
-	time.Sleep(300 * time.Millisecond)
+	// Both, and the guard too before it is continued: it stops its command
+	// first, and a guard continued in between would pass that on and then
+	// stop alone.
+	await(t, "the command was not stopped with its guard", func() bool {
+		return stopped(pid) && stopped(started.cmd.Process.Pid)
+	})
 
-	stopped := ticks()
-
-	time.Sleep(500 * time.Millisecond)
-
-	if later := ticks(); later != stopped {
-		t.Fatalf("the command wrote %d lines while its guard was stopped", later-stopped)
-	}
+	written := ticks()
 
 	if err := started.cmd.Process.Signal(syscall.SIGCONT); err != nil {
 		t.Fatal(err)
 	}
 
-	deadline := time.Now().Add(5 * time.Second)
-	for ticks() == stopped {
-		if time.Now().After(deadline) {
-			t.Fatal("the command did not continue with its guard")
-		}
-
-		time.Sleep(20 * time.Millisecond)
-	}
+	await(t, "the command did not continue with its guard", func() bool {
+		return !stopped(pid) && ticks() > written
+	})
 
 	if err := started.cmd.Process.Signal(syscall.SIGTERM); err != nil {
 		t.Fatal(err)
