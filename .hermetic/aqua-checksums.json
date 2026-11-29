@@ -41,28 +41,28 @@
       "algorithm": "sha256"
     },
     {
-      "id": "github_release/github.com/cli/cli/v2.105.0/gh_2.105.0_linux_amd64.tar.gz",
-      "checksum": "79E7AB5DB738C48777B696E374F8B428F0647DEBFB424F44D2F426370407FE2F",
+      "id": "github_release/github.com/cli/cli/v2.106.0/gh_2.106.0_linux_amd64.tar.gz",
+      "checksum": "A476449FA9625413C54A3734EDED62E9E480E49F421FF08E7F3B3879C059A033",
       "algorithm": "sha256"
     },
     {
-      "id": "github_release/github.com/cli/cli/v2.105.0/gh_2.105.0_linux_arm64.tar.gz",
-      "checksum": "B1278C75107423D818F1937FD92CAFC9E5E9B606631568F68D7FB816F5885A02",
+      "id": "github_release/github.com/cli/cli/v2.106.0/gh_2.106.0_linux_arm64.tar.gz",
+      "checksum": "5E8A0C51E1A8345F36BD0B8BB88604B6A5388DF16F3AB3E3B9B6D794FA223A67",
       "algorithm": "sha256"
     },
     {
-      "id": "github_release/github.com/cli/cli/v2.105.0/gh_2.105.0_macOS_arm64.zip",
-      "checksum": "2A5D03103AE444927383B93D9FFD65579A26E2EB900CE1CF11F55258D5319DED",
+      "id": "github_release/github.com/cli/cli/v2.106.0/gh_2.106.0_macOS_arm64.zip",
+      "checksum": "22B2B723DFBC69B6022B1B08604FF51C0DB5AA8B6774B4CED1A47B8413A995D6",
       "algorithm": "sha256"
     },
     {
-      "id": "github_release/github.com/cli/cli/v2.105.0/gh_2.105.0_windows_amd64.zip",
-      "checksum": "8813A72C899900AFAA10E3FEC8FBC64B908C89DBFE837E95ED2FA500FC140627",
+      "id": "github_release/github.com/cli/cli/v2.106.0/gh_2.106.0_windows_amd64.zip",
+      "checksum": "D406F442CA0BAA3D3E9C695E9CDED1AA48E67DAD3294B8947E5AB84F980B4844",
       "algorithm": "sha256"
     },
     {
-      "id": "github_release/github.com/cli/cli/v2.105.0/gh_2.105.0_windows_arm64.zip",
-      "checksum": "5282A09C7757210C6E2DFB11A56B11E14E646DF9B3B6A49F155465F5F881C3B7",
+      "id": "github_release/github.com/cli/cli/v2.106.0/gh_2.106.0_windows_arm64.zip",
+      "checksum": "6099B15D88EB96B7955050E84BD002432F9572857402D7F342C87CFAEAA83082",
       "algorithm": "sha256"
     },
     {
@@ -261,23 +261,23 @@
       "algorithm": "sha256"
     },
     {
-      "id": "github_release/github.com/sigstore/cosign/v3.1.4/cosign-darwin-arm64",
-      "checksum": "9F9B8CD557CF2E5B3DF3373A00BAA005A86B02391E3E06DD0CE37B3A1533D3A4",
+      "id": "github_release/github.com/sigstore/cosign/v3.1.6/cosign-darwin-arm64",
+      "checksum": "0CE6045C42E9F21427B3A8B70D54B130CA35CDD88A38358CC303FC6FEC7366BA",
       "algorithm": "sha256"
     },
     {
-      "id": "github_release/github.com/sigstore/cosign/v3.1.4/cosign-linux-amd64",
-      "checksum": "424E2C97D0B45FD7A6B608A87F090F35633F4C23ECE5F092D48BBA11AAF4BBFA",
+      "id": "github_release/github.com/sigstore/cosign/v3.1.6/cosign-linux-amd64",
+      "checksum": "318A99ADE4156A0C4113AA983B46C0A0830FA7896A096C63121EE47B610A94C6",
       "algorithm": "sha256"
     },
     {
-      "id": "github_release/github.com/sigstore/cosign/v3.1.4/cosign-linux-arm64",
-      "checksum": "ADE83B7AAC62E131CACFE96D958948B2150CC9EFEC46A570A2649B8E27DEDAD2",
+      "id": "github_release/github.com/sigstore/cosign/v3.1.6/cosign-linux-arm64",
+      "checksum": "BBB2EBC765F483CF9FAC42DA8763DDDC2B55B350EE12EA0C44A520A6D6D52334",
       "algorithm": "sha256"
     },
     {
-      "id": "github_release/github.com/sigstore/cosign/v3.1.4/cosign-windows-amd64.exe",
-      "checksum": "CBE953787074611F1334CBF37DC1CF953995BB8C45398EB4FC7BB781D29C1F2A",
+      "id": "github_release/github.com/sigstore/cosign/v3.1.6/cosign-windows-amd64.exe",
+      "checksum": "0A5ABB35F16B18266D6F3991CB69F8933C4449C1EAFB475AE57BDE554B273DDF",
       "algorithm": "sha256"
     },
     {
@@ -321,8 +321,8 @@
       "algorithm": "sha256"
     },
     {
-      "id": "registries/github_content/github.com/aquaproj/aqua-registry/v4.592.0/registry.yaml",
-      "checksum": "2B0B50801B481DF187682B8E6DF4CEF1F382B62A44602EEAC146EB5E77122D09",
+      "id": "registries/github_content/github.com/aquaproj/aqua-registry/v4.594.0/registry.yaml",
+      "checksum": "95FD865CF0477121F0C95AF5E9FD94181BE1F57473F4DE126CB427D620659A39",
       "algorithm": "sha256"
     }
   ]
