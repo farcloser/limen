@@ -528,8 +528,10 @@ func remediateWorkflows(root string, opts FixOptions) []Outcome {
 		remediateReleasedCommands(root, rule),
 	)
 
+	_, onLane := releaseLane(root)
+
 	switch {
-	case onAppleLane(root):
+	case onLane:
 		// The caller above is the release workflow; nothing to seed.
 	case exists(filepath.Join(root, releaseGoFile)):
 		out = append(out, seedIfMissing(root, rule, pathWorkflowRelease, limen.CanonicalWorkflowRelease,
