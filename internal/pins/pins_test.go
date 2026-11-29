@@ -459,9 +459,25 @@ func TestParseRejects(t *testing.T) {
 			),
 			pins.ErrEntry,
 		},
+		"matrix lane identity without a repository": {
+			strings.Replace(
+				good,
+				"    verify: download\n",
+				"    verify: cosign-sha256sums https://h/sums https://h/bundle"+
+					" ^https://github\\.com/farcloser/limen/\\.github/workflows/limen-release-matrix\\.yaml@"+
+					" https://token.actions.githubusercontent.com\n",
+				1,
+			),
+			pins.ErrEntry,
+		},
 		"attestation lane signer with an owner scope": {
 			strings.Replace(good, "    verify: download\n", "    verify: github-attestation example"+
 				" farcloser/limen/.github/workflows/limen-release-apple.yaml\n", 1),
+			pins.ErrEntry,
+		},
+		"attestation matrix lane signer with an owner scope": {
+			strings.Replace(good, "    verify: download\n", "    verify: github-attestation example"+
+				" farcloser/limen/.github/workflows/limen-release-matrix.yaml\n", 1),
 			pins.ErrEntry,
 		},
 		"attestation scope not an owner or a repository": {

@@ -126,11 +126,18 @@ const (
 // (which needs both) leaves the entry alone.
 const RenovateManual = "manual"
 
-// laneIdentity is what a certificate names as its identity when limen's
-// reusable release lane signed: the lane at a commit, not the repository
-// that ran it. An identity regexp that admits it binds no repository.
-const laneIdentity = "https://github.com/farcloser/limen/.github/workflows/limen-release-apple.yaml@" +
-	"0000000000000000000000000000000000000000"
+// laneIdentities are what a certificate names as its identity when one of
+// limen's reusable release lanes signed: the lane at a commit, not the
+// repository that ran it. An identity regexp that admits one binds no
+// repository.
+func laneIdentities() []string {
+	const commit = "@0000000000000000000000000000000000000000"
+
+	return []string{
+		"https://github.com/" + laneWorkflowPrefix + "limen-release-apple.yaml" + commit,
+		"https://github.com/" + laneWorkflowPrefix + "limen-release-matrix.yaml" + commit,
+	}
+}
 
 // repositoryRE is a repository named for cosign, owner/repo.
 var repositoryRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9._-]+$`)
@@ -646,9 +653,9 @@ func (e Entry) validateMethodArguments(label string) error {
 				ErrEntry, label, VerifyCosignSums, err)
 		}
 
-		if identity.MatchString(laneIdentity) && len(e.Verify) < 6 {
-			return fmt.Errorf("%w: %s: verify %s: the identity admits limen's reusable release lane, which signs"+
-				" every repository's release through it; name the repository (owner/repo) as the fifth argument",
+		if slices.ContainsFunc(laneIdentities(), identity.MatchString) && len(e.Verify) < 6 {
+			return fmt.Errorf("%w: %s: verify %s: the identity admits a reusable release lane of limen's, which"+
+				" signs every repository's release through it; name the repository (owner/repo) as the fifth argument",
 				ErrEntry, label, VerifyCosignSums)
 		}
 

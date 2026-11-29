@@ -16,13 +16,14 @@ import (
 // workflow file, which the run's own token may not; limen's own repository
 // calls the reusable workflows locally, since it is where they live.
 const (
-	limenRepository      = "farcloser/limen"
-	reusableSecurity     = "limen-security.yaml"
-	reusableCaches       = "limen-caches.yaml"
-	reusableChecksum     = "limen-update-aqua-checksum.yaml"
-	reusableVerify       = "limen-verify.yaml"
-	reusableReleaseApple = "limen-release-apple.yaml"
-	devBuildCallerNotice = "a development build seeds no workflow caller: the reference is a release's commit"
+	limenRepository       = "farcloser/limen"
+	reusableSecurity      = "limen-security.yaml"
+	reusableCaches        = "limen-caches.yaml"
+	reusableChecksum      = "limen-update-aqua-checksum.yaml"
+	reusableVerify        = "limen-verify.yaml"
+	reusableReleaseApple  = "limen-release-apple.yaml"
+	reusableReleaseMatrix = "limen-release-matrix.yaml"
+	devBuildCallerNotice  = "a development build seeds no workflow caller: the reference is a release's commit"
 )
 
 // caller is one thin caller: the path every repository carries, the reusable
@@ -91,35 +92,93 @@ jobs:
       APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
 `
 
-// appleCaller is the Apple lane's release.yaml, held only where the file
-// calls the lane (onAppleLane).
-func appleCaller() caller {
-	return caller{path: pathWorkflowRelease, reusable: reusableReleaseApple, canonical: canonicalReleaseAppleCaller}
+// canonicalReleaseMatrixCaller is the release.yaml of a project on the matrix
+// release lane (book/releasing.md), declared and held as the Apple lane's is.
+// It is the one caller a human starts by hand: that run is the lane's dry
+// run, and the lane decides what it may do, not this file.
+const canonicalReleaseMatrixCaller = `# DO NOT EDIT MANUALLY: content-pinned by limen, reset by ` + "`limen fix`" + `;
+# the uses: reference is Renovate's.
+# The matrix release lane: ` + "`just do release vX.Y.Z`" + ` verifies the tree, creates
+# the SIGNED tag and pushes it; that push runs limen-release-matrix.yaml from
+# farcloser/limen at the referenced commit (book/releasing.md), which builds
+# each leg this project's ` + "`release-plan`" + ` names on its runner, runs what was
+# built, and publishes through ` + "`just do release --ci`" + `. A run started by hand
+# is the dry run: all of it but the publication, whatever ref it is started
+# on. Pair with the limen:tags ruleset: the tag push is the release button.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions: {}
+
+# One run PER REF AND EVENT, never cancelled: keyed by ref, not a constant — a
+# constant group keeps only the newest pending run, so pushing several tags
+# at once silently cancels the older releases; and by event, so that a dry
+# run started on a tag never stands in the release's group, where a second
+# one would replace a release waiting behind the first.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+
+jobs:
+  release:
+    uses: ./.github/workflows/limen-release-matrix.yaml
+    # What the called jobs may ask for, publish's being the larger: the
+    # release and its assets, keyless signing, the provenance attestations.
+    # Only publish asks, and it exists only in a run a tag's push started;
+    # every other job of the lane, the dry run's included, is read-only.
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+`
+
+// releaseLanes are limen's reusable release lanes, each with the release.yaml
+// of a project on it. The file is held only where it calls one (releaseLane).
+func releaseLanes() []caller {
+	return []caller{
+		{path: pathWorkflowRelease, reusable: reusableReleaseApple, canonical: canonicalReleaseAppleCaller},
+		{path: pathWorkflowRelease, reusable: reusableReleaseMatrix, canonical: canonicalReleaseMatrixCaller},
+	}
 }
 
-// appleLaneRE matches a `uses:` line naming the lane by any reference: the
+// laneRE matches a `uses:` line naming the lane by any reference: the
 // declaration is the name, and the caller rule then judges the reference.
-var appleLaneRE = regexp.MustCompile(
-	`(?m)^\s+uses:\s+\S*/` + regexp.QuoteMeta(reusableReleaseApple) + `(?:@\S+)?[ \t]*(?:#.*)?$`,
-)
+func laneRE(reusable string) *regexp.Regexp {
+	return regexp.MustCompile(
+		`(?m)^\s+uses:\s+\S*/` + regexp.QuoteMeta(reusable) + `(?:@\S+)?[ \t]*(?:#.*)?$`,
+	)
+}
 
-// onAppleLane reports whether the repository's release.yaml calls
-// limen-release-apple.yaml, by whatever reference: the project's declaration
-// of the lane, after which the file is a thin caller and no longer the
-// seeded-once workflow, and a reference that is not a release's commit is
-// the caller rule's to fail and fix's to pin.
-func onAppleLane(root string) bool {
+// releaseLane is the lane the repository's release.yaml calls, by whatever
+// reference, and whether it calls one: the project's declaration of the
+// lane, after which the file is a thin caller and no longer the seeded-once
+// workflow, and a reference that is not a release's commit is the caller
+// rule's to fail and fix's to pin. A file naming two lanes is held to the
+// first, which it cannot match.
+func releaseLane(root string) (caller, bool) {
 	data, err := readRepoFile(root, pathWorkflowRelease)
+	if err != nil {
+		return caller{}, false
+	}
 
-	return err == nil && appleLaneRE.Match(data)
+	for _, lane := range releaseLanes() {
+		if laneRE(lane.reusable).Match(data) {
+			return lane, true
+		}
+	}
+
+	return caller{}, false
 }
 
 // callersOf is every thin caller the repository is held to: the three every
-// repository carries, and the Apple lane's where the project declared it.
+// repository carries, and a release lane's where the project declared one.
 func callersOf(root string) []caller {
 	items := callers()
-	if onAppleLane(root) {
-		items = append(items, appleCaller())
+	if lane, declared := releaseLane(root); declared {
+		items = append(items, lane)
 	}
 
 	return items
@@ -321,14 +380,31 @@ func CanonicalCallersFor(repository, revision, version string) map[string]string
 // lane, as `limen fix` writes it in the named repository at the given release
 // commit and version. Exported for the tests that build such a repository.
 func CanonicalAppleCallerFor(repository, revision, version string) string {
-	item := appleCaller()
+	return laneCallerFor(reusableReleaseApple, repository, revision, version)
+}
 
-	ref := localUses(item.reusable)
-	if !callsLocally(repository) {
-		ref = remoteUses(item.reusable, revision, version)
+// CanonicalMatrixCallerFor is CanonicalAppleCallerFor for the matrix lane.
+func CanonicalMatrixCallerFor(repository, revision, version string) string {
+	return laneCallerFor(reusableReleaseMatrix, repository, revision, version)
+}
+
+// laneCallerFor is the release.yaml of a project on the named lane, or ""
+// for a name that is no lane's.
+func laneCallerFor(reusable, repository, revision, version string) string {
+	for _, item := range releaseLanes() {
+		if item.reusable != reusable {
+			continue
+		}
+
+		ref := localUses(item.reusable)
+		if !callsLocally(repository) {
+			ref = remoteUses(item.reusable, revision, version)
+		}
+
+		return withUses(item.canonical, item.reusable, ref)
 	}
 
-	return withUses(item.canonical, item.reusable, ref)
+	return ""
 }
 
 // CanonicalCIFor returns the ci.yaml seed for the named repository: calling

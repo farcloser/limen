@@ -1,0 +1,332 @@
+# limen's own, and no repository carries a copy: a reusable workflow, called
+# from a project's release.yaml at a commit of farcloser/limen.
+# The release lane for a project whose release is built on several runners
+# (book/releasing.md, the matrix lane): a static build in a container on one
+# architecture and the next, a native build on macOS, a cross-build run on
+# every platform it targets. The project says which legs and on which runners;
+# the lane builds each, runs what was built where it will run, gathers the
+# assets and publishes them as the signing and provenance policy says.
+#
+# Two events reach it, through the caller. The push of a v* tag releases. A
+# run started by hand is the dry run: every leg, every smoke, the gathering
+# and goreleaser's own rehearsal, and no publication, whatever ref it is
+# started on, a tag included. The job that publishes exists only in a run a
+# tag's push started; the dry run's last job holds a read-only token and no
+# signing identity.
+#
+# What the project owes, as recipes of its own .justfile:
+#   release-plan [<version>]         prints the legs, one JSON object:
+#                                    {"build": [{"leg": …, "runner": …}, …],
+#                                     "smoke": [{"leg": …, "runner": …}, …]}
+#                                    ("smoke" may be empty); given the version
+#                                    on a release, it is also where a tag that
+#                                    does not name what the project pins is
+#                                    refused, before anything is built.
+#   release-build <leg> [<version>]  builds the leg and writes its assets, an
+#                                    archive's SBOM beside it, flat under
+#                                    .build/assets/.
+#   release-smoke <leg> [<version>]  runs what every build leg made, gathered
+#                                    under .build/assets/, on this runner.
+#   verify-assets <version>          goreleaser's before hook: asserts that
+#                                    .build/assets/ holds the whole release.
+# and a .release-go.yaml that builds nothing and lists .build/assets/* as its
+# extra files. The version is the tag without its v; a dry run passes none,
+# and the recipes build under the project's development version, the one
+# .release-go.yaml's snapshot.version_template names.
+name: limen-release-matrix
+
+on:
+  workflow_call:
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # What is to be built, and where. The token is read-only and the project's
+  # recipe prints data: a leg's name is handed back to the project's recipes
+  # as an argument and names its assets between jobs, never read as code.
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      build: ${{ steps.legs.outputs.build }}
+      smoke: ${{ steps.legs.outputs.smoke }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Install hermetic (pinned, verified)
+        uses: ./.github/actions/setup-hermetic
+
+      # The tag without its v on a release, nothing on a dry run: a manual
+      # run started on a tag is a dry run too, and builds as one. The event is
+      # the caller's, which a reusable workflow reads as its own.
+      - id: version
+        name: The version, on a release
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          version=""
+          case "$EVENT $REF" in
+            "push refs/tags/v"*) version="${TAG#v}" ;;
+            *) echo "a dry run: no version, nothing published" ;;
+          esac
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      # release-legs runs the project's release-plan and holds what it prints
+      # to the shape the jobs below read (.limen/just/release.just).
+      - id: legs
+        name: The legs
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          args=()
+          [ -z "$VERSION" ] || args+=("$VERSION")
+          # shellcheck disable=SC1010 # `do` is just's shared-task namespace, not the shell keyword.
+          plan="$(just do release-legs ${args[@]+"${args[@]}"})"
+          {
+            echo "build=$(jq --compact-output .build <<< "$plan")"
+            echo "smoke=$(jq --compact-output .smoke <<< "$plan")"
+          } >> "$GITHUB_OUTPUT"
+          jq . <<< "$plan"
+
+  # One job a leg, on the leg's runner, with a read-only token. Every leg or
+  # no release: a failed leg stops the others.
+  build:
+    needs: plan
+    strategy:
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.build) }}
+    name: build (${{ matrix.leg }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # A version stamped from the history needs the whole of it.
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Install hermetic (pinned, verified)
+        uses: ./.github/actions/setup-hermetic
+
+      # What is published is built from the commit and the pinned sources by
+      # this run alone. Nothing here restores a cache, and this is the guard,
+      # with no list of what a cache might hold: the checkout is its committed
+      # files and nothing else, ignored files included, and the output
+      # directory is empty, or the leg fails before it builds.
+      - name: Nothing built or cached before the build
+        run: |
+          tree="$(git status --porcelain --ignored)"
+          output=""
+          if [ -d .build ]; then
+            output="$(find .build -mindepth 1 -maxdepth 1)"
+          fi
+          if [ -n "${tree}${output}" ]; then
+            echo "::error::a release is built from the commit and the pinned sources alone; found before the build:"
+            printf '%s\n' "${tree}" "${output}"
+            exit 1
+          fi
+
+      - name: Build the leg's assets
+        env:
+          LEG: ${{ matrix.leg }}
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          args=("$LEG")
+          [ -z "$VERSION" ] || args+=("$VERSION")
+          just release-build "${args[@]}"
+
+      # Hand-over to the jobs below, within this run: the assets under a
+      # directory of the leg's name, so that the artifact carries the name
+      # inside it. The download action lays one artifact out differently from
+      # several, and a release built on one leg is gathered like any other
+      # only if nothing reads that layout. Hidden files ride along, for
+      # release-gather to refuse by name: left out here, one would be lost
+      # without a word.
+      - name: The leg's assets, under its name
+        env:
+          LEG: ${{ matrix.leg }}
+        run: |
+          [ -d .build/assets ] || {
+            echo "::error::release-build $LEG wrote nothing under .build/assets/"; exit 1; }
+          mkdir -p .build/legs
+          mv .build/assets ".build/legs/$LEG"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: assets-${{ matrix.leg }}
+          path: .build/legs/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+  # What was built, run where it will run: a binary that cross-compiled is
+  # not yet a binary that works. The legs are the project's own list, and need
+  # not mirror the build's; each sees every build leg's assets, and each
+  # gives its verdict whatever the others say. A project with no smoke leg
+  # tests in its build legs, and this job does not run.
+  smoke:
+    needs: [plan, build]
+    if: ${{ needs.plan.outputs.smoke != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.smoke) }}
+    name: smoke (${{ matrix.leg }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install hermetic (pinned, verified)
+        uses: ./.github/actions/setup-hermetic
+
+      # Every leg's artifact holds one directory, the leg's name, so merged
+      # they are one directory a leg whatever their number, and
+      # release-gather sees a name two legs wrote; merged flat, the second
+      # would replace the first unseen.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: assets-*
+          path: .build/legs
+          merge-multiple: true
+
+      - name: Gather the legs' assets
+        run: |
+          # shellcheck disable=SC1010 # `do` is just's shared-task namespace, not the shell keyword.
+          just do release-gather .build/legs
+
+      - name: Run what was built
+        env:
+          LEG: ${{ matrix.leg }}
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          args=("$LEG")
+          [ -z "$VERSION" ] || args+=("$VERSION")
+          just release-smoke "${args[@]}"
+
+  # The canonical release job with the assets riding in, and the one job of
+  # this lane that can publish. It exists only in a run the push of a v* tag
+  # started: `github.event_name` is the caller's event, so a run started by
+  # hand never reaches it, on a tag or anywhere else, and no write token and
+  # no signing identity is issued in that run. `just do release --ci` refuses
+  # every other event itself, a second time. A smoke job that did not run (no
+  # smoke leg) does not hold the release; one that failed does.
+  publish:
+    needs: [build, smoke]
+    if: >-
+      ${{ !cancelled() && needs.build.result == 'success' && (needs.smoke.result == 'success' || needs.smoke.result == 'skipped') && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      # Publish the GitHub release and its assets.
+      contents: write
+      # Keyless signing: cosign exchanges the workflow's OIDC token for a
+      # short-lived Fulcio certificate bound to this workflow's identity; the
+      # attestation below is signed the same way.
+      id-token: write
+      # Store the build provenance attestations.
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # goreleaser walks the full history to find the previous tag, where
+          # GitHub's generated notes start; the git credential is not needed
+          # after checkout (publishing goes through the API with the
+          # step-scoped token below).
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Install hermetic (pinned, verified)
+        uses: ./.github/actions/setup-hermetic
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: assets-*
+          path: .build/legs
+          merge-multiple: true
+
+      # Where .release-go.yaml's extra_files and verify-assets expect them.
+      - name: Gather the legs' assets
+        run: |
+          # shellcheck disable=SC1010 # `do` is just's shared-task namespace, not the shell keyword.
+          just do release-gather .build/legs
+
+      # goreleaser builds nothing: it runs the project's verify-assets, writes
+      # checksums.txt over the assets, signs it keyless and publishes.
+      - name: Release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # shellcheck disable=SC1010 # `do` is just's shared-task namespace, not the shell keyword.
+          just do release --ci
+
+      # Build provenance for what goreleaser published: every asset the legs
+      # made and checksums.txt, so nothing fetched goes unattested. The signer
+      # is this workflow, not the caller's, and gh expects the signer in the
+      # repository verified unless told: `gh attestation verify <asset> --repo
+      # <owner>/<repo> --source-ref refs/tags/<tag> --signer-workflow
+      # farcloser/limen/.github/workflows/limen-release-matrix.yaml`. The
+      # source ref is what holds the asset to its tag: the signer's ref is
+      # this workflow's, the same for every release made through it.
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        if: ${{ !github.event.repository.private }}
+        with:
+          subject-path: |
+            .build/assets/*
+            .build/release/checksums.txt
+
+  # The dry run's last job: the gathering, the project's verify-assets and
+  # checksums.txt, as `publish` makes them, through goreleaser's snapshot,
+  # which signs nothing and publishes nothing. Its token is read-only and it
+  # asks for no signing identity: a run started by hand could not publish if
+  # it tried.
+  rehearse:
+    needs: [build, smoke]
+    if: >-
+      ${{ !cancelled() && needs.build.result == 'success' && (needs.smoke.result == 'success' || needs.smoke.result == 'skipped') && !(github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Install hermetic (pinned, verified)
+        uses: ./.github/actions/setup-hermetic
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: assets-*
+          path: .build/legs
+          merge-multiple: true
+
+      - name: Gather the legs' assets
+        run: |
+          # shellcheck disable=SC1010 # `do` is just's shared-task namespace, not the shell keyword.
+          just do release-gather .build/legs
+
+      - name: Rehearse the release
+        run: |
+          # shellcheck disable=SC1010 # `do` is just's shared-task namespace, not the shell keyword.
+          just do release --local --dry-run

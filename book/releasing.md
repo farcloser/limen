@@ -35,7 +35,9 @@ the interface (`just do release`); this chapter is its rules and its lanes.
   the whole lane is proved on a laptop short of the signature. There is no key-based lane:
   one existed, and no repository ever used it or committed the public key a verifier would
   need, so a release is signed keyless in CI or not at all. The workflow contains no release
-  logic of its own.
+  logic of its own. `--ci` publishes, and refuses every event but the push of a tag: a run
+  someone starts by hand is a dry run whatever ref it is started on, a tag included, and a
+  workflow that forgot to say so is stopped by the recipe.
 - **The signing and provenance policy.** Written once, for the fleet; the canonical lane
   carries it, and a repository's own release lane (a fork's, an app's) conforms to it.
   - **Every release artifact is covered by two independent verifications**: the cosign
@@ -46,9 +48,10 @@ the interface (`just do release`); this chapter is its rules and its lanes.
     <workflow>`. The signer is always named: `--repo` alone admits any workflow of the
     repository, at any ref, where the release is one workflow at one tag. It is
     `<owner>/<repo>/.github/workflows/release.yaml@refs/tags/<tag>` for the default lane, and
-    `farcloser/limen/.github/workflows/limen-release-apple.yaml` for a release through the
-    Apple lane, whose attestation a reusable workflow in limen signs where gh expects a
-    signer in the repository itself; hermetic verifies the checksums
+    `farcloser/limen/.github/workflows/limen-release-apple.yaml` or
+    `farcloser/limen/.github/workflows/limen-release-matrix.yaml` for a release through the
+    Apple lane or the matrix lane, whose attestation a reusable workflow in limen signs where
+    gh expects a signer in the repository itself; hermetic verifies the checksums
     against the bundle on every install. Nothing fetched goes unattested.
   - **A verification names the release, not the repository's releases.** Whatever is left
     open is accepted: a check that admits any tag takes an earlier release's files, validly
@@ -180,6 +183,79 @@ the interface (`just do release`); this chapter is its rules and its lanes.
     (goreleaser's default, `-SNAPSHOT-<sha>`, breaks it).
   - **The environment** is `limen github fix`'s to build; its secrets are set by hand (`gh secret
     set APPLE_DEVELOPER_ID_P12 --env release`, and so on).
+- **The matrix release lane.** A project whose release is built on several runners (a static
+  build in a container on each architecture, a native build on macOS, a cross-build run on
+  every platform it targets) releases through `limen-release-matrix.yaml`, a reusable workflow
+  in limen, called at a commit like the other lanes. The default lane builds on one machine
+  and so does the Apple lane; a project that needed more used to write its own workflow, and
+  with it its own answer to what may publish.
+  - **Declaring it.** As for the Apple lane: the project points its `release.yaml` at
+    `farcloser/limen/.github/workflows/limen-release-matrix.yaml@<commit>` and runs `limen
+    fix`, and the file is a thin caller from then on. It passes no secret, and it is the one
+    canonical workflow a human starts by hand: that run is the lane's dry run, below.
+  - **The plan.** The `plan` job asks the project which legs, through `just do release-legs`,
+    which runs the project's `release-plan` and holds what it prints to one shape, one JSON
+    document and nothing beside it:
+    `{"build": [{"leg": "<name>", "runner": "<image>"}, …], "smoke": […]}`. A leg is a name
+    and a runner, and nothing else. The name is the project's own, a platform, a group of
+    tools, a product: the lane hands it back to the project's recipes and names the leg's
+    assets with it between jobs, so it is at most 64 of `a-z`, `0-9`, `.`, `_` and `-`. The
+    runner is one image at a version, as every canonical workflow names its own; one that
+    says `-latest`, at its end or inside it (`macos-latest-xlarge`), is refused, since it
+    moves under a release. On a release the recipe is given
+    the version, and is where a project refuses a tag that does not name what it pins,
+    before anything is built.
+  - **The build legs**, one job a leg on the leg's runner, with a read-only token. The lane
+    restores no cache, and each leg starts on the guard for it: the checkout is its committed
+    files and nothing else, ignored ones included, and `.build/` is empty, or the leg fails
+    before it builds. What is published is built from the commit and the pinned sources by
+    that run alone. Then `just release-build <leg> [<version>]` writes the leg's assets flat
+    under `.build/assets/`. A failed leg stops the others: every leg or no release.
+  - **The smoke legs**, the project's own list, which need not mirror the build's: a
+    cross-build made on two runners is run on five. Each gathers every build leg's assets
+    under `.build/assets/` and runs `just release-smoke <leg> [<version>]` on its runner,
+    since a binary that cross-compiled is not yet a binary that works. Each gives its verdict
+    whatever the others say, and one failure holds the release. The list may be empty, for a
+    project whose build legs are native and test what they build.
+  - **The gathering** is `just do release-gather`, in every job that reads the assets. Each
+    leg hands its assets over under a directory of its own name, so they arrive one
+    directory a leg whether the release has one leg or ten, and a name two legs wrote is
+    refused: merged on arrival, one would replace the other unseen. Two names that differ by
+    case alone are refused with it, being one file on the volume of a macOS or a Windows
+    leg. So is anything but a regular file, and a hidden one, which is no asset and is
+    named and not left behind.
+  - **The `publish` job** is the Apple lane's without the macOS runner: the assets gathered,
+    `just do release --ci`, then the attestation over `.build/assets/*` and `checksums.txt`.
+    The signer is the lane, and a consumer names it as for the Apple lane: `gh attestation
+    verify <asset> --repo <owner>/<repo> --source-ref refs/tags/<tag> --signer-workflow
+    farcloser/limen/.github/workflows/limen-release-matrix.yaml`, and cosign with the lane as
+    the identity pattern, the repository and the tag beside it (the policy, above).
+  - **The dry run.** A run started by hand (`gh workflow run release.yaml --ref <ref>`)
+    builds every leg under the project's development version, runs every smoke leg, and ends
+    in `rehearse`: the gathering and `just do release --local --dry-run`, goreleaser's
+    snapshot, so the project's `verify-assets` and `checksums.txt` are made as `publish` makes
+    them, with nothing signed and nothing published. It cannot publish, three times over.
+    `publish` is not in that run: the lane reads its caller's event, and a run started by
+    hand is no push, on a tag or anywhere else. `rehearse` holds a read-only token and asks
+    for no signing identity. And `--ci` refuses the event itself. The hand-written lanes this
+    one replaces asked only whether the ref was a tag, so a manual run started on a tag would
+    have published, attestations included.
+  - **What the project owes**: `release-plan`, `release-build` and `release-smoke`, above;
+    `verify-assets <version>`, goreleaser's before hook, which asserts that `.build/assets/`
+    holds the whole release, the one place a missing archive is caught; and a
+    `.release-go.yaml` of the Apple lane's shape, which builds nothing and lists
+    `.build/assets/*` as its extra files, its `snapshot.version_template` the version the
+    recipes build under when given none. The SBOM per archive is `release-build`'s, written
+    beside the archive, and `checksums.txt` and the attestation cover it as an asset. A
+    section of its own in the release notes (the corresponding source of what a repackaging
+    ships) is the project's configuration too: a before hook writes it under `.build/`, and
+    `release.footer` reads it, `'{{ readFile ".build/release-footer.md" }}'`, so it is
+    published with the notes and not edited in afterwards.
+  - **Moving onto it** changes the signer, as a rename does
+    ([moving a repository in](./organizations.md#moving-a-repository-in)): a registry entry
+    or a pin that names the project's own `release.yaml` as the signer workflow, and a cosign
+    identity built from it, move to the lane's with the first release cut through it, not
+    before and not after.
 - **A command under `cmd/` either ships or says it does not.** `cmd/` is where a Go
   repository keeps its main packages, released or not, as Go projects do. The release
   configuration, `.release-go.yaml`, says which of them ship: `limen check` fails a main under
