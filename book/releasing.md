@@ -249,8 +249,12 @@ the interface (`just do release`); this chapter is its rules and its lanes.
     beside the archive, and `checksums.txt` and the attestation cover it as an asset. A
     section of its own in the release notes (the corresponding source of what a repackaging
     ships) is the project's configuration too: a before hook writes it under `.build/`, and
-    `release.footer` reads it, `'{{ readFile ".build/release-footer.md" }}'`, so it is
-    published with the notes and not edited in afterwards.
+    `release.footer` reads it, `'{{ mustReadFile ".build/release-footer.md" }}'`, so it is
+    published with the notes and not edited in afterwards. `mustReadFile` and not `readFile`:
+    goreleaser renders the notes only when it publishes, which no dry run reaches, and
+    `readFile` gives an empty string for a file it cannot read, so a path that drifts from
+    the hook's would publish the release without its section and with no error.
+    `mustReadFile` fails there instead, before the release is created.
   - **Moving onto it** changes the signer, as a rename does
     ([moving a repository in](./organizations.md#moving-a-repository-in)): a registry entry
     or a pin that names the project's own `release.yaml` as the signer workflow, and a cosign
