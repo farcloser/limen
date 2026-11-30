@@ -241,23 +241,23 @@
       "algorithm": "sha256"
     },
     {
-      "id": "github_release/github.com/quint-co/quint/v0.34.0/quint-linux-amd64",
-      "checksum": "5091D7D1EA944E794D9106C7E62E3B844D70F77DDBBCBB4FEB5EE5A6025B5AC7",
+      "id": "github_release/github.com/quint-co/quint/v0.35.0/quint-linux-amd64",
+      "checksum": "97168714B661BDA7383383F1104E1482D2FC5BDA245AC8F49D292C17464C0B39",
       "algorithm": "sha256"
     },
     {
-      "id": "github_release/github.com/quint-co/quint/v0.34.0/quint-linux-arm64",
-      "checksum": "A077B08BD912A9E44566B322FFCE138AA5F60FE1D944A92D61A5DD98F7CDFD61",
+      "id": "github_release/github.com/quint-co/quint/v0.35.0/quint-linux-arm64",
+      "checksum": "2F0CB3F6715303114B2A36F8C1FBE99BF7163929FD4CAEA754F5518249BD8EE4",
       "algorithm": "sha256"
     },
     {
-      "id": "github_release/github.com/quint-co/quint/v0.34.0/quint-macos-arm64",
-      "checksum": "8CFCB43B8EBFAA91E931EAD55B93BD4FC7DBCBBD10AA99C05184FD9D7A2E4E35",
+      "id": "github_release/github.com/quint-co/quint/v0.35.0/quint-macos-arm64",
+      "checksum": "1D4A83E1A13D6B13A35A8B51A952AB16419E372EE7C3507B69E869ABD1B0D7AA",
       "algorithm": "sha256"
     },
     {
-      "id": "github_release/github.com/quint-co/quint/v0.34.0/quint-pc-amd64.exe",
-      "checksum": "27134177A514B7BCF0D05BC73154AD8C1C05A0E3ECECAF80978823337FDB1C59",
+      "id": "github_release/github.com/quint-co/quint/v0.35.0/quint-pc-amd64.exe",
+      "checksum": "E1421791311676BFD3F1D9ED819111CDBEE42062ABEDEEF79012ED9D8F7FF6A1",
       "algorithm": "sha256"
     },
     {
@@ -321,8 +321,8 @@
       "algorithm": "sha256"
     },
     {
-      "id": "registries/github_content/github.com/aquaproj/aqua-registry/v4.594.0/registry.yaml",
-      "checksum": "95FD865CF0477121F0C95AF5E9FD94181BE1F57473F4DE126CB427D620659A39",
+      "id": "registries/github_content/github.com/aquaproj/aqua-registry/v4.595.0/registry.yaml",
+      "checksum": "CEC75F043B63A78BF8DDCE54AFC48E98892DD439F15EA14D58341287B7495D1A",
       "algorithm": "sha256"
     }
   ]
