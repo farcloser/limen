@@ -66,28 +66,28 @@
       "algorithm": "sha256"
     },
     {
-      "id": "github_release/github.com/farcloser/limen/v0.32.0/limen_0.32.0_darwin_arm64.tar.gz",
-      "checksum": "1E6003582D7C12ED38C527C36401910B5F2B37914113CAC42C9E8B24860A04E4",
+      "id": "github_release/github.com/farcloser/limen/v0.33.0/limen_0.33.0_darwin_arm64.tar.gz",
+      "checksum": "1A89A3277FA27464E947E72687A9054DEBCB0D06C2669D6DB224BB19F27345A1",
       "algorithm": "sha256"
     },
     {
-      "id": "github_release/github.com/farcloser/limen/v0.32.0/limen_0.32.0_linux_amd64.tar.gz",
-      "checksum": "CD0C839A8686ECD398F4AB9F381F5A3ED1568B71A277341D6A269CD47D07FCA1",
+      "id": "github_release/github.com/farcloser/limen/v0.33.0/limen_0.33.0_linux_amd64.tar.gz",
+      "checksum": "989894E8DAE4E02C15FCFD3EBEDC49B569A95DC5A4F4A9B8DDC89D055130F93E",
       "algorithm": "sha256"
     },
     {
-      "id": "github_release/github.com/farcloser/limen/v0.32.0/limen_0.32.0_linux_arm64.tar.gz",
-      "checksum": "2C78BA713545F82B8DB6735D23E21456171818C3F61E7795908CF7001BD752BD",
+      "id": "github_release/github.com/farcloser/limen/v0.33.0/limen_0.33.0_linux_arm64.tar.gz",
+      "checksum": "2646F6AE3DA847F1E455F1F787DE5C0856B717B61D9EFFFEB536F81A8BB29713",
       "algorithm": "sha256"
     },
     {
-      "id": "github_release/github.com/farcloser/limen/v0.32.0/limen_0.32.0_windows_amd64.tar.gz",
-      "checksum": "9A6F269346234C38A0CBFCBAB1D4F21981C1FB6FEFC8F42F62F8121DDF861675",
+      "id": "github_release/github.com/farcloser/limen/v0.33.0/limen_0.33.0_windows_amd64.tar.gz",
+      "checksum": "ED36DBEDA81CA87305C4CE43E0FFF4CB3FC53D957E9636CE85EEE8D1D8D37384",
       "algorithm": "sha256"
     },
     {
-      "id": "github_release/github.com/farcloser/limen/v0.32.0/limen_0.32.0_windows_arm64.tar.gz",
-      "checksum": "E71A27731FD7F3FFC3C7C2C5EA857BCEC67F55BCB600E17DF4E65D8680C78029",
+      "id": "github_release/github.com/farcloser/limen/v0.33.0/limen_0.33.0_windows_arm64.tar.gz",
+      "checksum": "B721FA7F92349DCC5E2D8BB053DF5FF7E92AA1C07C7E882ECE7A72C14F90A80E",
       "algorithm": "sha256"
     },
     {
