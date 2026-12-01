@@ -158,13 +158,15 @@ declined.
 ## MSYS2 bash dies under emulation on windows-11-arm
 
 **Symptom.** A shebang recipe on the windows-11-arm leg fails with `exit code 4` (or `127`,
-or `2816`) and nothing on stderr: bash itself died.
+or `2816`) and nothing on stderr: bash itself died. Or nothing dies: a loop reading a
+process substitution gets nothing at its first read, and the script exits 0.
 
 **Cause.** Git for Windows' arm64 build pairs a native `git` with an x86-64 MSYS2 userland
 run under Windows' x64 emulation. There, roughly once in a few thousand launches, bash dies
 at the operating-system level while a child it forked execs a program: a process
 substitution (`done < <(git ls-files …)`) or a command substitution (`scratch=$(mktemp -d
-…)`). What kills it was never identified. The record is
+…)`). What kills it was never identified, nor whether the empty read has the same
+cause. The record is
 [design/WINDOWS-ARM-EXIT-4.md](../design/WINDOWS-ARM-EXIT-4.md).
 
 **Workaround.** None that removes it. The shared recipes carry no process substitution, the

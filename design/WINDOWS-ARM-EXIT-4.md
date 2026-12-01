@@ -2,7 +2,8 @@
 
 Status: **trigger narrowed, not removed: a forked child that execs an MSYS program;
 runner-side terminator unverified.** Revised 2026-10-05, when a recipe with no process
-substitution died the same way (section 9). Investigated 2026-09-29 to 2026-10-01 for
+substitution died the same way (section 9), and 2026-11-30, when a process substitution
+read nothing and nothing died (section 10). Investigated 2026-09-29 to 2026-10-01 for
 https://github.com/farcloser/limen/pull/192. Every claim below is marked
 verified (V) or unverified (U). Evidence: eleven failed CI jobs (all logs read), the
 sources of just 1.58.0, msys2-runtime 3.6.x, bash 5.3, Git for Windows' launcher, and
@@ -754,3 +755,41 @@ failed most visibly, not the cause. The shared recipes hold dozens of command
 substitutions; rewriting them for one emulated runner was declined. The failure is
 accepted: a silent `exit code 4` or `127` on windows-11-arm is re-run, and the exposure
 ends with the triggers in section 8.
+
+## 10. A read that comes back empty, and nothing dies (2026-11-30)
+
+The construct of section 2, on the same runner, with another outcome: the loop that reads a
+process substitution gets end-of-file at its first read, the script goes on, and it exits
+0. Nothing is printed and no process dies.
+
+- **Where.** https://github.com/packcloser/curl, `archive-notices.sh` at f9578c9, line 68:
+  `while read -r name _ _; do … done < <(libraries "$manifest")`, where `libraries` runs
+  the MSYS `awk` (`/usr/bin/awk`) over a file of 1,158 bytes. It is called by the
+  windows-arm64 smoke leg of the matrix release lane, the first thing a fresh runner does
+  once the archives are handed to it. (V, the script at that commit and the job logs.)
+- **Rate.** Two probe runs repeat that cold case, one job per runner: 1 of 40
+  (https://github.com/packcloser/curl/actions/runs/46515147319) and 6 of 100
+  (https://github.com/packcloser/curl/actions/runs/46516326235). All seven failing logs
+  were read: each ends in the caller's own refusal of an empty list, "the manifest names no
+  library with a source to read". (V) One in twenty, against one death in a few thousand
+  launches in section 3.
+- **The trace.** The six of the second run carry `bash -x` of the failing call: `awk` is
+  launched with the manifest, the next line is `read -r name _ _`, and the next `exit 0`,
+  with no pass through the loop between them. The same call made again in the same job,
+  seconds later, prints its 18 lines with status 0, and the manifest is there and is
+  dumped. (V) Image `windows-11-vs2026-arm64` 20261123.225.2, Git for Windows
+  2.56.1.windows.1, bash 5.3.15(2). (V, job 142193541845.)
+- **What removes it.** The list captured by a command substitution, refused when empty,
+  and read from a here-string (`archive-notices.sh` at b9de71b): 0 of 100 cold jobs,
+  https://github.com/packcloser/curl/actions/runs/46518664811. (V)
+- **Reported with these runs, and not read here:** 0 of 4,800 repeats on a warm runner, 0
+  of 150 on windows-2025, and the smoke leg's first failure that started the probe. (U)
+- **Whether it is the fault of section 2 is not established.** What the two share is the
+  construct, the emulated runtime and the runner. Here nothing died, and the rate is two
+  orders of magnitude higher. (U)
+
+Reading: this is the worse outcome of the two. A death is a red. An empty read is a green
+over a list nobody read, unless the script refuses an empty list, as this caller happened
+to. Section 5's rule already keeps the shared recipes clear of the construct. It now covers
+a project's own scripts that run on that runner, and a list that cannot be empty is refused
+when it is.

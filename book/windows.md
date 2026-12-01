@@ -177,12 +177,25 @@ the same shape: `lint links` died at `scratch=$(mktemp -d …)` with no process 
 in it (https://github.com/farcloser/limen/actions/runs/37266312458/job/111623939333). A
 sample of a thousand launches is too small to see a rate of one in a few thousand.
 
+The process substitution has a second outcome there, and nothing dies in it: the loop's
+first read is end-of-file, the script goes on, and it exits 0. As the first thing a fresh
+runner did, `while read …; done < <(awk … file)` read nothing in 7 jobs of 140
+(https://github.com/packcloser/curl/actions/runs/46515147319,
+https://github.com/packcloser/curl/actions/runs/46516326235), and in none of 100 once the
+list was captured by a command substitution and read from a here-string
+(https://github.com/packcloser/curl/actions/runs/46518664811). A death is a red; this is a
+green over a list nobody read, unless the script refuses an empty one. Whether one cause is
+behind both outcomes is not established.
+
 The shared recipes carry dozens of command substitutions, and rewriting them all for one
 emulated runner is not worth what it does to the scripts. So the failure is accepted:
 
 - **No `< <(…)` and no `>(…)`.** The substitution is the shape every early failure had, and a
   producer's exit status now fails the recipe under `set -e` instead of vanishing inside the
-  substitution. The audit is `grep -nE '< <\(|>\(' .limen/just/*.just`, empty.
+  substitution. The audit is `grep -nE '< <\(|>\(' .limen/just/*.just`, empty. A project's
+  own script that runs on this leg follows the same rule (a release's smoke leg is one,
+  and runs it as the first thing on a fresh runner), and refuses a list that comes back
+  empty when it cannot be.
 - **Command substitutions, pipelines and temp files stay.** They lower the rate; none is
   proven to bring it to zero.
 - **A silent `exit code 4` or `127` on the windows-11-arm leg is re-run, not debugged**
