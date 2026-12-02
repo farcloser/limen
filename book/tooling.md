@@ -787,6 +787,16 @@ anywhere: nothing to register per organisation, nothing to set per repository, n
 rotate or leak. The workflow's commits are github-actions[bot]'s, the one address the
 seeded `renovate.json` lists in `gitIgnoredAuthors` so Renovate keeps rebasing.
 
+The step waits three minutes for the runs to exist. When none did, it fails, saying the
+pull request's checks will not report, and the pull request shows no checks. GitHub can
+create the runs later than that: during an incident of its Actions service, the runs of a
+commit pushed at 16:43 were created at 16:52, six minutes after the step had given up
+(https://github.com/duncanite/mcp-cronometer/actions/runs/46928008105). The remedy is a
+rerun of the failed `finish` job, which approves the runs still awaiting on that commit
+while it is the branch's head, as the rerun did there. The wait is not made longer for
+it: the runs normally exist within seconds, a longer wait makes every true failure slower
+to report, and no length covers an incident.
+
 What does not work, tested: a `workflow_dispatch` of the CI on the branch after the push.
 GitHub creates the dispatched runs and does not count their checks for the pull request,
 which stays at "expected, waiting for status". A GitHub App or a personal access token
