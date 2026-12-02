@@ -158,8 +158,10 @@ with an unnamed gap is not done.
   deadline fires. So the lane counts its workers and runs under a guard that ends any
   process of the run past a limit, the coordinator as well as a worker. The guard asks the
   process to quit before it kills it: a worker that exits leaves its input behind as a
-  finding, with the stacks that say what was allocating, and the fuzzer keeps nothing of a
-  worker that was killed. The guard reads the processes on each tick, so the limit is what
+  finding, with its goroutines' stacks, and the fuzzer keeps nothing of a worker that was
+  killed. The stacks say what was allocating unless that goroutine was running on another
+  thread than the one that took the signal, for which Go prints "stack unavailable". The
+  guard reads the processes on each tick, so the limit is what
   a process settles under, not a ceiling on its last burst; and it bounds each process, so
   a run's ceiling is the limit times the workers and the coordinator. Where a platform
   gives the guard nothing to read, nothing is fuzzed there. A lane that plants defects and
