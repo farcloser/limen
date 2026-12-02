@@ -142,6 +142,12 @@ request is in step 7.
    - the community-health files, under `.github/`: `SECURITY.md`, `CONTRIBUTING.md` with
      the sign-off terms, and the rest of the set a sibling organization's `.github`
      carries;
+   - what that set's own check needs. The sibling's `.justfile` validates the issue forms
+     in `lint`, with `yq`: the pull request pins it (`just do tools add mikefarah/yq
+     <version>`), or `lint` stops at "yq is not runnable". And the seeded `ci.yaml` calls
+     the shared lanes on one linux leg, `with: os: '["ubuntu-24.04"]'`, as the sibling's
+     does: the repository ships no code, and the aqua registry packages no `yq` for
+     windows on arm64, where the canonical matrix ends at "yq: command not found";
    - the profile, `profile/README.md`;
    - `.lint-github.yaml`, with two declarations: the owner roster, which limen goes on
      checking and is no exemption, and the token inventory's, the one check a personal
