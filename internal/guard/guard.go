@@ -49,8 +49,8 @@ import (
 const DefaultInterval = 20 * time.Millisecond
 
 // grace is what a process asked to quit is given before it is killed
-// outright. A Go program asked to quit stops what it was doing, prints every
-// goroutine's stack and exits, and what it leaves by exiting (its stacks,
+// outright. A Go program asked to quit stops what it was doing, prints its
+// goroutines' stacks and exits, and what it leaves by exiting (its stacks,
 // and for a fuzz worker its input) is lost if it is killed first: a second
 // is room for that on a machine already short of memory. One that ignores
 // the request, or cannot answer it, goes on for that second.
@@ -333,10 +333,12 @@ func (state *watcher) sweep(now time.Time) (bool, error) {
 // a grace ago and is still there.
 //
 // The request comes first for what it leaves behind: a Go program answers
-// SIGQUIT with its goroutines' stacks, which say what was allocating, and an
-// exit code. `go test -fuzz` keeps the input of a worker that exits so, and
-// keeps nothing of one that was killed ("terminated by unexpected signal; no
-// crash will be recorded").
+// SIGQUIT with its goroutines' stacks and an exit code. `go test -fuzz` keeps
+// the input of a worker that exits so, and keeps nothing of one that was
+// killed ("terminated by unexpected signal; no crash will be recorded"). The
+// stacks say what was allocating unless that goroutine was running on another
+// thread than the one the signal reached: the runtime prints "stack
+// unavailable" for it.
 func (state *watcher) end(pid int, held uint64, now time.Time) {
 	since, already := state.asked[pid]
 	if !already {

@@ -234,8 +234,20 @@ func play(part string) int {
 // and anything else through a pipe.
 type notAFile struct{ io.Writer }
 
-// hog takes memory in steps, touching every page, and holds it a while.
+// hog takes memory in steps, touching every page, and holds it a while. The
+// taking is another goroutine's and hog waits for it: asked to quit, a Go
+// program prints the stack of a goroutine that waits, and "stack unavailable"
+// for one running on another thread than the one the signal reached.
 func hog() {
+	blocks := make(chan int)
+
+	go take(blocks)
+
+	say(survived, <-blocks)
+}
+
+// take is the hog's taking, and sends how many blocks it ended up holding.
+func take(blocks chan<- int) {
 	var held [][]byte
 
 	for taken := 0; taken < hogSize; taken += hogStep {
@@ -250,7 +262,8 @@ func hog() {
 	}
 
 	time.Sleep(time.Second)
-	say(survived, len(held))
+
+	blocks <- len(held)
 }
 
 // helper is this binary playing a part, as a command a helper starts itself.
@@ -316,13 +329,13 @@ func TestAProcessPastTheLimitIsEnded(t *testing.T) {
 		t.Errorf("the report does not name the process and the limit:\n%s", got.report)
 	}
 
-	// Asked to quit, a Go program says where it was: the stacks are what tells
-	// a reader which code was allocating.
+	// Asked to quit, a Go program prints its goroutines' stacks, and was left
+	// the time to: the one that waits in hog is always among them.
 	if !strings.Contains(got.output, "SIGQUIT: quit") {
 		t.Errorf("the hog was not asked to quit before it was ended:\n%s", got.output)
 	}
 
-	if !underRace && !strings.Contains(got.output, "guard_test.hog") {
+	if !underRace && !strings.Contains(got.output, "guard_test.hog(") {
 		t.Errorf("the hog did not print its stacks on the way out:\n%s", got.output)
 	}
 }
