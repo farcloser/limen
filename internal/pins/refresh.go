@@ -131,17 +131,11 @@ func digest(ctx context.Context, root string, entry Entry) (string, error) {
 		return hashDownload(ctx, entry.ResolvedURL(), nil)
 	case VerifyGitHubAttestation:
 		return hashDownload(ctx, entry.ResolvedURL(), func(file string) error {
-			// owner/repo binds the source repository, an owner alone its
-			// owner; a release a reusable lane attested names the lane too,
-			// since gh expects the signer in the repository verified otherwise.
-			scope := "--owner"
-			if strings.Contains(args[0], "/") {
-				scope = "--repo"
-			}
-
-			verify := []string{"attestation", "verify", file, scope, args[0]}
-			if len(args) > 1 {
-				verify = append(verify, "--signer-workflow", args[1])
+			// The repository it was built from, the workflow that attested
+			// and the ref that workflow ran on: the entry names all three.
+			verify := []string{
+				"attestation", "verify", file,
+				"--repo", args[0], "--signer-workflow", args[1], "--source-ref", args[2],
 			}
 
 			return run(ctx, root, "gh", verify...)
@@ -206,13 +200,15 @@ func hashDownload(ctx context.Context, url string, verify func(file string) erro
 // pair, and only then read.
 func hashFromSignedSums(ctx context.Context, root string, entry Entry, args []string) (string, error) {
 	sumsURL, bundleURL, identity, issuer := args[0], args[1], args[2], args[3]
-	// A reusable lane's certificate names the lane as its identity and the
-	// repository it ran for in an extension cosign checks only when asked.
+	// A certificate of GitHub Actions' says which repository and which ref
+	// it was issued for, in extensions cosign checks only when asked.
 	verify := []string{
 		"verify-blob", "--bundle", "", "--certificate-identity-regexp", identity, "--certificate-oidc-issuer", issuer,
 	}
-	if len(args) > 4 {
-		verify = append(verify, "--certificate-github-workflow-repository", args[4])
+	if len(args) > cosignRef {
+		verify = append(verify,
+			"--certificate-github-workflow-repository", args[cosignRef-1],
+			"--certificate-github-workflow-ref", args[cosignRef])
 	}
 
 	dir, err := os.MkdirTemp("", tempPrefix)

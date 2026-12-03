@@ -11,16 +11,15 @@
 // keeps zero dependencies:
 //
 //	pins:
-//	  - name: llvm
-//	    renovate: github-releases llvm/llvm-project
-//	    extract-version: ^llvmorg-(?<version>.*)$
-//	    version: 22.1.8
-//	    url: https://github.com/llvm/llvm-project/releases/download/llvmorg-${version}/LLVM-${version}.tar.xz
-//	    verify: github-attestation llvm
+//	  - name: app
+//	    renovate: github-releases example/app
+//	    version: 1.2.3
+//	    url: https://github.com/example/app/releases/download/v${version}/app.tar.gz
+//	    verify: github-attestation example/app example/app/.github/workflows/release.yaml refs/tags/v${version}
 //	    digest:
-//	      version: 22.1.8
+//	      version: 1.2.3
 //	      source: <64 hex>
-//	      sha256: 805efad2bb91cb4967fa569e0881d10c0f69c04461cf671cccbae19f547acc34
+//	      sha256: <64 hex>
 //
 // Two-space indentation, one scalar per line, comments and blank lines
 // anywhere. `version` is what moves; `digest.version` records what the
@@ -76,13 +75,16 @@ const (
 	// VerifyDownload hashes the bytes at url; TLS is the whole guarantee.
 	VerifyDownload = "download"
 	// VerifyGitHubAttestation downloads the artifact and has `gh attestation
-	// verify` accept it before hashing it: `--owner <owner>` for an owner,
-	// `--repo <owner/repo>` for a repository; an optional second argument,
-	// the workflow that attested, goes as `--signer-workflow`, which a
-	// release a reusable lane made needs, since gh expects the signer in the
-	// repository verified otherwise. A lane in limen as the signer requires
-	// the repository scope: the owner scope would admit every repository of
-	// the owner that releases through it.
+	// verify` accept it before hashing it, for the three things the entry
+	// names: the repository it was built from (`--repo <owner/repo>`), the
+	// workflow that attested (`--signer-workflow`) and the ref that workflow
+	// ran on, a template (`--source-ref refs/tags/v${version}`). All three
+	// are required: what an entry leaves open is accepted, any workflow of
+	// the repository without the signer, and any release of it without the
+	// ref, an earlier one's file of the same name included. A reusable
+	// workflow signs from a ref of its own for every repository that calls
+	// it, so its name says neither the repository nor the release; no entry
+	// is asked whether its signer is one.
 	VerifyGitHubAttestation = "github-attestation"
 	// VerifyGitHubReleaseAsset downloads the artifact and has `gh release
 	// verify-asset <tag> --repo <owner/repo>` accept it before hashing it
@@ -93,10 +95,12 @@ const (
 	// VerifyCosignSums fetches a SHA256SUMS file and its cosign bundle, has
 	// `cosign verify-blob` accept the pair for the given identity and issuer,
 	// and takes the artifact's line; the artifact itself is not downloaded.
-	// An optional fifth argument, the repository (owner/repo), is required of
-	// the certificate too: a release a reusable lane in limen signed carries
-	// the lane as its identity and the repository in an extension, so the
-	// identity alone binds no repository, and such an entry must give it.
+	// When the issuer is GitHub Actions', a fifth and a sixth argument are
+	// required, the repository (owner/repo) and the ref the workflow ran on,
+	// a template (`refs/tags/v${version}`), and both are required of the
+	// certificate: it carries them in extensions cosign checks only when
+	// asked, and an identity that is a reusable workflow names neither. No
+	// other issuer's certificate carries them, and no other entry gives them.
 	VerifyCosignSums = "cosign-sha256sums"
 	// VerifyPGPSums fetches a PGP-clearsigned sums file and the signer's
 	// public key block, verifies the signature in-process against the key
@@ -126,20 +130,7 @@ const (
 // (which needs both) leaves the entry alone.
 const RenovateManual = "manual"
 
-// laneIdentities are what a certificate names as its identity when one of
-// limen's reusable release lanes signed: the lane at a commit, not the
-// repository that ran it. An identity regexp that admits one binds no
-// repository.
-func laneIdentities() []string {
-	const commit = "@0000000000000000000000000000000000000000"
-
-	return []string{
-		"https://github.com/" + laneWorkflowPrefix + "limen-release-apple.yaml" + commit,
-		"https://github.com/" + laneWorkflowPrefix + "limen-release-matrix.yaml" + commit,
-	}
-}
-
-// repositoryRE is a repository named for cosign, owner/repo.
+// repositoryRE is a repository named for gh and for cosign, owner/repo.
 var repositoryRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9._-]+$`)
 
 // signerWorkflowRE is a workflow named for gh as an attestation's signer,
@@ -149,12 +140,18 @@ var signerWorkflowRE = regexp.MustCompile(
 	`^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9._-]+/\.github/workflows/[A-Za-z0-9._-]+\.ya?ml(@[A-Za-z0-9._/-]+)?$`,
 )
 
-// scopeRE is what gh attestation verify is given: an owner, or owner/repo.
-var scopeRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9._-]+)?$`)
+// refRE is a git ref as a template, a tag's or a branch's in full, with
+// ${name} references where the version goes.
+var refRE = regexp.MustCompile(`^refs/(heads|tags)/([A-Za-z0-9._/+-]|\$\{[^}]*\})+$`)
 
-// laneWorkflowPrefix is where limen's reusable release lanes live; a signer
-// under it signs for every repository that calls the lane.
-const laneWorkflowPrefix = "farcloser/limen/.github/workflows/"
+// actionsIssuer is the OIDC issuer of a certificate GitHub Actions asked
+// for: the one whose certificates say which repository and which ref the
+// workflow ran for.
+const actionsIssuer = "https://token.actions.githubusercontent.com"
+
+// cosignRef is where cosign-sha256sums' ref stands among its arguments, the
+// repository before it.
+const cosignRef = 5
 
 // arity is how many arguments a method takes after its name.
 type arity struct{ min, max int }
@@ -164,9 +161,9 @@ type arity struct{ min, max int }
 //nolint:gochecknoglobals // immutable table.
 var verifyArity = map[string]arity{
 	VerifyDownload:           {0, 0},
-	VerifyGitHubAttestation:  {1, 2},
+	VerifyGitHubAttestation:  {3, 3},
 	VerifyGitHubReleaseAsset: {1, 2},
-	VerifyCosignSums:         {4, 5},
+	VerifyCosignSums:         {4, 6},
 	VerifyPGPSums:            {3, 3},
 	VerifyPGPDetached:        {3, 3},
 	VerifyCMS:                {4, 4},
@@ -620,6 +617,13 @@ func (e Entry) validate() error {
 	}
 
 	if got := len(e.Verify) - 1; got < want.min || got > want.max {
+		// The three an entry written before the ref was required lacks one of.
+		if e.Verify[0] == VerifyGitHubAttestation {
+			return fmt.Errorf("%w: %s: verify %s takes the repository (owner/repo), the signer workflow and the"+
+				" ref that workflow ran on (`refs/tags/v${version}`), got %d argument(s)",
+				ErrEntry, label, VerifyGitHubAttestation, got)
+		}
+
 		return fmt.Errorf("%w: %s: verify %s takes %d to %d argument(s), got %d",
 			ErrEntry, label, e.Verify[0], want.min, want.max, got)
 	}
@@ -644,25 +648,7 @@ func (e Entry) validateMethodArguments(label string) error {
 	case VerifyGitHubAttestation:
 		return e.validateAttestation(label)
 	case VerifyCosignSums:
-		// cosign's regexp syntax is Go's. A regexp that admits the lane's
-		// identity admits every repository's release through the lane:
-		// without the repository the entry would accept them all.
-		identity, err := regexp.Compile(e.Verify[3])
-		if err != nil {
-			return fmt.Errorf("%w: %s: verify %s: the identity regexp does not compile: %w",
-				ErrEntry, label, VerifyCosignSums, err)
-		}
-
-		if slices.ContainsFunc(laneIdentities(), identity.MatchString) && len(e.Verify) < 6 {
-			return fmt.Errorf("%w: %s: verify %s: the identity admits a reusable release lane of limen's, which"+
-				" signs every repository's release through it; name the repository (owner/repo) as the fifth argument",
-				ErrEntry, label, VerifyCosignSums)
-		}
-
-		if len(e.Verify) == 6 && !repositoryRE.MatchString(e.Verify[5]) {
-			return fmt.Errorf("%w: %s: verify %s: the repository must be owner/repo, got %q",
-				ErrEntry, label, VerifyCosignSums, e.Verify[5])
-		}
+		return e.validateCosign(label)
 	case VerifyPGPSums, VerifyPGPDetached:
 		if !fingerprintRE.MatchString(e.Verify[3]) {
 			return fmt.Errorf("%w: %s: verify %s: the fingerprint must be 40 hex digits without spaces, got %q",
@@ -676,31 +662,61 @@ func (e Entry) validateMethodArguments(label string) error {
 }
 
 // validateAttestation holds github-attestation's arguments to gh's shapes:
-// the scope an owner or owner/repo, the signer a workflow path, and a lane in
-// limen as the signer scoped to a repository.
+// the repository owner/repo, the signer a workflow path, the ref a ref.
 func (e Entry) validateAttestation(label string) error {
-	if !scopeRE.MatchString(e.Verify[1]) {
-		return fmt.Errorf("%w: %s: verify %s: the scope must be an owner or owner/repo, got %q",
+	if !repositoryRE.MatchString(e.Verify[1]) {
+		return fmt.Errorf("%w: %s: verify %s: the repository must be owner/repo, got %q",
 			ErrEntry, label, VerifyGitHubAttestation, e.Verify[1])
 	}
 
-	if len(e.Verify) == 3 && !signerWorkflowRE.MatchString(e.Verify[2]) {
+	if !signerWorkflowRE.MatchString(e.Verify[2]) {
 		return fmt.Errorf("%w: %s: verify %s: the signer workflow must be owner/repo/.github/workflows/<file>.yaml"+
 			" (an @ref may follow), got %q", ErrEntry, label, VerifyGitHubAttestation, e.Verify[2])
 	}
 
-	// A lane in limen signs every repository's release through it, and
-	// --owner binds the owner alone: with the lane as signer, an owner
-	// scope admits every repository of that owner.
-	if len(e.Verify) == 3 && strings.HasPrefix(e.Verify[2], laneWorkflowPrefix) &&
-		!strings.Contains(e.Verify[1], "/") {
-		return fmt.Errorf(
-			"%w: %s: verify %s: the signer is a reusable lane in limen, which signs every repository's"+
-				" release through it; name the repository (owner/repo), not the owner",
-			ErrEntry,
-			label,
-			VerifyGitHubAttestation,
-		)
+	return validateRef(label, VerifyGitHubAttestation, e.Verify[3])
+}
+
+// validateCosign holds cosign-sha256sums' arguments to their shapes: the
+// identity a regexp that compiles, the repository and the ref together or
+// not at all, and both when the issuer is GitHub Actions'.
+func (e Entry) validateCosign(label string) error {
+	// cosign's regexp syntax is Go's.
+	if _, err := regexp.Compile(e.Verify[3]); err != nil {
+		return fmt.Errorf("%w: %s: verify %s: the identity regexp does not compile: %w",
+			ErrEntry, label, VerifyCosignSums, err)
+	}
+
+	// The issuer is read as cosign is given it. A certificate of GitHub
+	// Actions' says which repository and which ref it was issued for, and
+	// what the entry does not require of it is accepted: any repository's
+	// release, and any tag's, where the identity is a reusable workflow.
+	switch given := len(e.Verify) - 1; {
+	case given == cosignRef:
+		return fmt.Errorf("%w: %s: verify %s: the repository comes with the ref the workflow ran on"+
+			" (`refs/tags/v${version}`) as the sixth argument", ErrEntry, label, VerifyCosignSums)
+	case given < cosignRef && e.expand(e.Verify[4]) == actionsIssuer:
+		return fmt.Errorf("%w: %s: verify %s: the issuer is GitHub Actions', whose certificate says which"+
+			" repository and which ref it was issued for; name the repository (owner/repo) as the fifth"+
+			" argument and the ref (`refs/tags/v${version}`) as the sixth", ErrEntry, label, VerifyCosignSums)
+	case given < cosignRef:
+		return nil
+	}
+
+	if !repositoryRE.MatchString(e.Verify[5]) {
+		return fmt.Errorf("%w: %s: verify %s: the repository must be owner/repo, got %q",
+			ErrEntry, label, VerifyCosignSums, e.Verify[5])
+	}
+
+	return validateRef(label, VerifyCosignSums, e.Verify[6])
+}
+
+// validateRef holds a method's ref argument to a ref's shape, in full: the
+// verifier is given it as written.
+func validateRef(label, method, ref string) error {
+	if !refRE.MatchString(ref) {
+		return fmt.Errorf("%w: %s: verify %s: the ref must be a tag or a branch in full"+
+			" (`refs/tags/v${version}`), got %q", ErrEntry, label, method, ref)
 	}
 
 	return nil

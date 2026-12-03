@@ -178,7 +178,7 @@ pins:
     renovate: github-tags example/linux
     version: 7.2.6
     url: %s/pub/v${major}.x/linux-${version}.tar.xz
-    verify: cosign-sha256sums %s/pub/v${major}.x/SHA256SUMS %s/pub/v${major}.x/SHA256SUMS.bundle ^https://github.com/example/ https://token.actions.githubusercontent.com
+    verify: cosign-sha256sums %s/pub/v${major}.x/SHA256SUMS %s/pub/v${major}.x/SHA256SUMS.bundle ^https://github.com/example/ https://token.actions.githubusercontent.com example/linux refs/tags/v${version}
     digest:
       version: 7.2.6
       sha256: 1111111111111111111111111111111111111111111111111111111111111111
@@ -448,61 +448,6 @@ func TestParseRejects(t *testing.T) {
 		"bad indentation":   {strings.Replace(good, "    url:", "   url:", 1), pins.ErrSyntax},
 		"unknown field":     {strings.Replace(good, "    url:", "    where:", 1), pins.ErrEntry},
 		"bad name":          {strings.Replace(good, "name: a", "name: A_b", 1), pins.ErrEntry},
-		"lane identity without a repository": {
-			strings.Replace(
-				good,
-				"    verify: download\n",
-				"    verify: cosign-sha256sums https://h/sums https://h/bundle"+
-					" ^https://github\\.com/farcloser/limen/\\.github/workflows/limen-release-apple\\.yaml@"+
-					" https://token.actions.githubusercontent.com\n",
-				1,
-			),
-			pins.ErrEntry,
-		},
-		"matrix lane identity without a repository": {
-			strings.Replace(
-				good,
-				"    verify: download\n",
-				"    verify: cosign-sha256sums https://h/sums https://h/bundle"+
-					" ^https://github\\.com/farcloser/limen/\\.github/workflows/limen-release-matrix\\.yaml@"+
-					" https://token.actions.githubusercontent.com\n",
-				1,
-			),
-			pins.ErrEntry,
-		},
-		"attestation lane signer with an owner scope": {
-			strings.Replace(good, "    verify: download\n", "    verify: github-attestation example"+
-				" farcloser/limen/.github/workflows/limen-release-apple.yaml\n", 1),
-			pins.ErrEntry,
-		},
-		"attestation matrix lane signer with an owner scope": {
-			strings.Replace(good, "    verify: download\n", "    verify: github-attestation example"+
-				" farcloser/limen/.github/workflows/limen-release-matrix.yaml\n", 1),
-			pins.ErrEntry,
-		},
-		"attestation scope not an owner or a repository": {
-			strings.Replace(good, "    verify: download\n", "    verify: github-attestation fork/closer/app\n", 1),
-			pins.ErrEntry,
-		},
-		"attestation signer not a workflow path": {
-			strings.Replace(
-				good,
-				"    verify: download\n",
-				"    verify: github-attestation example/app farcloser/limen\n",
-				1,
-			),
-			pins.ErrEntry,
-		},
-		"cosign repository not owner/repo": {
-			strings.Replace(
-				good,
-				"    verify: download\n",
-				"    verify: cosign-sha256sums https://h/sums https://h/bundle"+
-					" ^https://github\\.com/example/ https://token.actions.githubusercontent.com example\n",
-				1,
-			),
-			pins.ErrEntry,
-		},
 		"short commit": {
 			strings.Replace(good, "    version: 1\n", "    version: 1\n    commit: abc\n", 1),
 			pins.ErrEntry,
@@ -591,6 +536,83 @@ func TestParseRejects(t *testing.T) {
 
 			if _, err := pins.Parse([]byte(tc.text)); !errors.Is(err, tc.want) {
 				t.Errorf("Parse = %v, want %v", err, tc.want)
+			}
+		})
+	}
+}
+
+// TestAttestedEntries: an entry verified by a GitHub attestation names the
+// repository, the signer and the ref, and one whose sums GitHub Actions
+// signed the repository and the ref, whatever the signer is. Each refused
+// line is an accepted one with a single thing taken away or spoiled, so each
+// is refused for that thing.
+func TestAttestedEntries(t *testing.T) {
+	t.Parallel()
+
+	// The version is the issuer's last label, for the line that templates it.
+	const (
+		good    = "pins:\n  - name: a\n    renovate: github-tags x/y\n    version: com\n    url: https://h/a\n    verify: "
+		attest  = "github-attestation "
+		own     = " example/app/.github/workflows/release.yaml"
+		lane    = " farcloser/limen/.github/workflows/limen-release-matrix.yaml"
+		ref     = " refs/tags/v${version}"
+		sums    = "cosign-sha256sums https://h/sums https://h/bundle "
+		ownID   = `^https://github\.com/example/app/\.github/workflows/release\.yaml@`
+		laneID  = `^https://github\.com/farcloser/limen/\.github/workflows/limen-release-matrix\.yaml@`
+		person  = `^someone@example\.com$ https://github.com/login/oauth`
+		actions = " https://token.actions.githubusercontent.com"
+	)
+
+	accepted := map[string]string{
+		"attestation, its own workflow":           attest + "example/app" + own + ref,
+		"attestation, a reusable workflow":        attest + "example/app" + lane + ref,
+		"attestation, the signer at a ref":        attest + "example/app" + lane + "@refs/heads/main" + ref,
+		"attestation, a branch":                   attest + "example/app" + own + " refs/heads/release/${version}",
+		"cosign, Actions and its own workflow":    sums + ownID + actions + " example/app" + ref,
+		"cosign, Actions and a reusable workflow": sums + laneID + actions + " example/app" + ref,
+		"cosign, Actions and a branch":            sums + ownID + actions + " example/app refs/heads/main",
+		"cosign, another issuer":                  sums + person,
+	}
+
+	refused := map[string]string{
+		"attestation, no ref":                         attest + "example/app" + own,
+		"attestation, a reusable workflow and no ref": attest + "example/app" + lane,
+		"attestation, the repository alone":           attest + "example/app",
+		"attestation, an owner for the repository":    attest + "example" + own + ref,
+		"attestation, a path for the repository":      attest + "example/app/more" + own + ref,
+		"attestation, the signer not a workflow":      attest + "example/app example/app" + ref,
+		"attestation, the ref a tag's name alone":     attest + "example/app" + own + " v${version}",
+		"attestation, the ref neither tag nor branch": attest + "example/app" + own + " refs/pull/1/merge",
+		"attestation, the ref not a ref":              attest + "example/app" + own + ref + "^{}",
+		"attestation, a fourth argument":              attest + "example/app" + own + ref + " more",
+		"cosign, Actions and nothing more":            sums + ownID + actions,
+		"cosign, Actions, a reusable workflow":        sums + laneID + actions,
+		"cosign, Actions, a pattern over an owner":    sums + `^https://github\.com/example/` + actions,
+		"cosign, Actions written with the version":    sums + ownID + " https://token.actions.githubusercontent.${version}",
+		"cosign, Actions and the repository alone":    sums + ownID + actions + " example/app",
+		"cosign, another issuer and a repository":     sums + person + " example/app",
+		"cosign, an owner for the repository":         sums + ownID + actions + " example" + ref,
+		"cosign, the ref a tag's name alone":          sums + ownID + actions + " example/app v${version}",
+		"cosign, the ref not a ref":                   sums + ownID + actions + " example/app" + ref + "^{}",
+		"cosign, a seventh argument":                  sums + ownID + actions + " example/app" + ref + " more",
+	}
+
+	for name, verify := range accepted {
+		t.Run("accepted/"+name, func(t *testing.T) {
+			t.Parallel()
+
+			if _, err := pins.Parse([]byte(good + verify + "\n")); err != nil {
+				t.Errorf("Parse(%s) = %v, want it accepted", verify, err)
+			}
+		})
+	}
+
+	for name, verify := range refused {
+		t.Run("refused/"+name, func(t *testing.T) {
+			t.Parallel()
+
+			if _, err := pins.Parse([]byte(good + verify + "\n")); !errors.Is(err, pins.ErrEntry) {
+				t.Errorf("Parse(%s) = %v, want %v", verify, err, pins.ErrEntry)
 			}
 		})
 	}
@@ -906,7 +928,7 @@ func TestRefreshAllThroughVerifiers(t *testing.T) { // Serial by design: t.Seten
     extract-version: ^llvmorg-(?<version>.*)$
     version: 22.1.8
     url: ` + host.URL + `/releases/download/llvmorg-${version}/LLVM-${version}.tar.xz
-    verify: github-attestation llvm
+    verify: github-attestation llvm/llvm-project llvm/llvm-project/.github/workflows/release-binaries.yml refs/tags/llvmorg-${version}
     digest:
       version: 22.1.8
       sha256: ` + strings.Repeat("0", 64) + `
@@ -914,7 +936,7 @@ func TestRefreshAllThroughVerifiers(t *testing.T) { // Serial by design: t.Seten
     renovate: github-tags example/linux
     version: 7.2.6
     url: ` + host.URL + `/pub/v${major}.x/linux-${version}.tar.xz
-    verify: cosign-sha256sums ` + host.URL + `/pub/v${major}.x/SHA256SUMS ` + host.URL + `/pub/v${major}.x/SHA256SUMS.bundle ^https://github.com/example/ https://token.actions.githubusercontent.com
+    verify: cosign-sha256sums ` + host.URL + `/pub/v${major}.x/SHA256SUMS ` + host.URL + `/pub/v${major}.x/SHA256SUMS.bundle ^someone@example\.com$ https://github.com/login/oauth
     digest:
       version: 7.2.6
       sha256: ` + strings.Repeat("1", 64) + `
@@ -922,7 +944,7 @@ func TestRefreshAllThroughVerifiers(t *testing.T) { // Serial by design: t.Seten
     renovate: github-releases example/app
     version: 22.1.8
     url: ` + host.URL + `/releases/download/llvmorg-${version}/LLVM-${version}.tar.xz
-    verify: github-attestation example/app farcloser/limen/.github/workflows/limen-release-apple.yaml
+    verify: github-attestation example/app farcloser/limen/.github/workflows/limen-release-apple.yaml refs/tags/v${version}
     digest:
       version: 22.1.8
       sha256: ` + strings.Repeat("5", 64) + `
@@ -930,7 +952,7 @@ func TestRefreshAllThroughVerifiers(t *testing.T) { // Serial by design: t.Seten
     renovate: github-releases example/app
     version: 7.2.6
     url: ` + host.URL + `/pub/v${major}.x/app-${version}.tar.xz
-    verify: cosign-sha256sums ` + host.URL + `/pub/v${major}.x/SHA256SUMS ` + host.URL + `/pub/v${major}.x/SHA256SUMS.bundle ^https://github\.com/farcloser/limen/\.github/workflows/limen-release-apple\.yaml@ https://token.actions.githubusercontent.com example/app
+    verify: cosign-sha256sums ` + host.URL + `/pub/v${major}.x/SHA256SUMS ` + host.URL + `/pub/v${major}.x/SHA256SUMS.bundle ^https://github\.com/farcloser/limen/\.github/workflows/limen-release-apple\.yaml@ https://token.actions.githubusercontent.com example/app refs/tags/v${version}
     digest:
       version: 7.2.6
       sha256: ` + strings.Repeat("4", 64) + `
@@ -967,13 +989,27 @@ func TestRefreshAllThroughVerifiers(t *testing.T) { // Serial by design: t.Seten
 
 	calls := string(mustRead(t, log))
 	for _, want := range []string{
-		"gh attestation verify ", "LLVM-22.1.8.tar.xz --owner llvm",
-		"LLVM-22.1.8.tar.xz --repo example/app --signer-workflow farcloser/limen/.github/workflows/limen-release-apple.yaml",
-		"cosign verify-blob --bundle ", "--certificate-identity-regexp ^https://github.com/example/ --certificate-oidc-issuer https://token.actions.githubusercontent.com ",
-		"--certificate-oidc-issuer https://token.actions.githubusercontent.com --certificate-github-workflow-repository example/app ",
+		"gh attestation verify ",
+		"LLVM-22.1.8.tar.xz --repo llvm/llvm-project" +
+			" --signer-workflow llvm/llvm-project/.github/workflows/release-binaries.yml" +
+			" --source-ref refs/tags/llvmorg-22.1.8\n",
+		"LLVM-22.1.8.tar.xz --repo example/app --signer-workflow farcloser/limen/.github/workflows/limen-release-apple.yaml" +
+			" --source-ref refs/tags/v22.1.8\n",
+		"cosign verify-blob --bundle ",
+		"--certificate-identity-regexp ^someone@example\\.com$ --certificate-oidc-issuer https://github.com/login/oauth ",
+		"--certificate-oidc-issuer https://token.actions.githubusercontent.com --certificate-github-workflow-repository example/app" +
+			" --certificate-github-workflow-ref refs/tags/v7.2.6 ",
 	} {
 		if !strings.Contains(calls, want) {
 			t.Errorf("verifier calls lack %q:\n%s", want, calls)
+		}
+	}
+
+	// A certificate GitHub Actions did not issue carries no repository and
+	// no ref: cosign is asked for neither.
+	for call := range strings.SplitSeq(calls, "\n") {
+		if strings.Contains(call, "login/oauth") && strings.Contains(call, "--certificate-github-workflow") {
+			t.Errorf("cosign was asked for a repository or a ref of another issuer's certificate: %s", call)
 		}
 	}
 }
@@ -1013,7 +1049,7 @@ func TestReleaseAssetTag(t *testing.T) { // Serial by design: t.Setenv forbids t
 // with ErrVerify, and the file is left as it was.
 func TestRefreshStopsOnRefusal(t *testing.T) { // Serial by design: t.Setenv forbids t.Parallel.
 	host := artifactHost(t, map[string]string{"/a-1.tgz": "bytes"})
-	text := "pins:\n  - name: a\n    renovate: github-tags x/y\n    version: 1\n    url: " + host.URL + "/a-${version}.tgz\n    verify: github-attestation x\n    digest:\n      version: 0\n      sha256: " + strings.Repeat(
+	text := "pins:\n  - name: a\n    renovate: github-tags x/y\n    version: 1\n    url: " + host.URL + "/a-${version}.tgz\n    verify: github-attestation x/y x/y/.github/workflows/release.yaml refs/tags/v${version}\n    digest:\n      version: 0\n      sha256: " + strings.Repeat(
 		"0",
 		64,
 	) + "\n"
