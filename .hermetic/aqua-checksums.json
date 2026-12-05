@@ -121,13 +121,13 @@
       "algorithm": "sha256"
     },
     {
-      "id": "github_release/github.com/git-for-windows/git/v2.56.1.windows.1/Git-2.56.1-64-bit.tar.bz2",
-      "checksum": "D7D89E69855F00E73D957B513C49538A420C465C84B9D212CF1ADD400EECDF54",
+      "id": "github_release/github.com/git-for-windows/git/v2.56.1.windows.2/Git-2.56.1.2-64-bit.tar.bz2",
+      "checksum": "72AF905D9B890C0D3F9D5107DAD790CC9A6218D9FD66514556CB790E5EA91875",
       "algorithm": "sha256"
     },
     {
-      "id": "github_release/github.com/git-for-windows/git/v2.56.1.windows.1/Git-2.56.1-arm64.tar.bz2",
-      "checksum": "4A5E1555AC8453033D504930857EC8BA4EEF20275D784B4E71DF84A3DA071AFB",
+      "id": "github_release/github.com/git-for-windows/git/v2.56.1.windows.2/Git-2.56.1.2-arm64.tar.bz2",
+      "checksum": "6CC5B9C246D3419EFE8ECBD210EDC7AE0049D54375EC39BDC531593F3CF5416F",
       "algorithm": "sha256"
     },
     {
