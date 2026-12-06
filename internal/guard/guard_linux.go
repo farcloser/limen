@@ -71,12 +71,12 @@ func groupOf(pid int) (int, error) {
 		return 0, err
 	}
 
-	closing := bytes.LastIndexByte(stat, ')')
-	if closing < 0 {
+	_, after, ok := bytes.CutLast(stat, []byte{')'})
+	if !ok {
 		return 0, fmt.Errorf("guard: process %d: %w", pid, errStat)
 	}
 
-	fields := bytes.Fields(stat[closing+1:])
+	fields := bytes.Fields(after)
 	if len(fields) <= groupField {
 		return 0, fmt.Errorf("guard: process %d: %w", pid, errStat)
 	}

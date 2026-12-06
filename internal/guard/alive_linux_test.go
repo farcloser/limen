@@ -31,12 +31,12 @@ func stateOf(pid int) string {
 
 	// The state is the first field after the command name's closing
 	// parenthesis.
-	closing := bytes.LastIndexByte(stat, ')')
-	if closing < 0 {
+	_, after, ok := bytes.CutLast(stat, []byte{')'})
+	if !ok {
 		return ""
 	}
 
-	fields := bytes.Fields(stat[closing+1:])
+	fields := bytes.Fields(after)
 	if len(fields) == 0 {
 		return ""
 	}
