@@ -30,7 +30,7 @@ packages:
   # .hermetic/hermetic.yaml above the import (seeded once by `limen fix`, Renovate's
   # afterwards): a standard-library fix must not wait for a limen release.
   - name: casey/just@1.59.0
-  - name: koalaman/shellcheck@v0.11.0
+  - name: koalaman/shellcheck@v0.12.0
   - name: lycheeverse/lychee@lychee-v0.24.2
   - name: goreleaser/goreleaser@v2.20.3
   - name: sigstore/cosign@v3.1.6
