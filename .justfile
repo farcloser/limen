@@ -177,7 +177,7 @@ vm +args:
     # Read first, searched after: utmctl piped into grep -q can be killed by
     # SIGPIPE at the match, which pipefail reads as the vm not running.
     status="$("$utmctl" status "$vm_name")"
-    printf '%s\n' "$status" | grep -q started \
+    grep -q started <<< "$status" \
         || { echo "vm '$vm_name' is not running (utmctl status: $status)" >&2; exit 1; }
     # shellcheck disable=SC2016 # the template expands in the GUEST bash, by design
     "$utmctl" exec "$vm_name" --cmd "C:/Program Files/Git/bin/bash.exe" -l -c \

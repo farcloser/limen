@@ -64,7 +64,7 @@ race: (_banner "test go" "race") _prepare (_go-tool "gotestsum" "gotest.tools/go
     fi
     export CGO_ENABLED=1
     if ! probe="$(go build -race -o /dev/null unsafe 2>&1)"; then
-        if printf '%s\n' "$probe" | grep -q -- '-race is not supported'; then
+        if grep -q -- '-race is not supported' <<< "$probe"; then
             echo "race: SKIPPED — no race detector for $(go env GOOS)/$(go env GOARCH); ${probe}" >&2
             exit 0
         fi
