@@ -397,7 +397,7 @@ What `.hermetic/hermetic.yaml` must carry; the manifest is **subset-pinned** ([e
   branch `limen fix` leaves that file alone and `limen check` names what `main` needs. A
   repository that lags is caught twice: `GOTOOLCHAIN=local` refuses a `go.mod` ahead of the
   pin, and the security lane names the stdlib finding until the bump lands. The `go.mod`
-  baseline rule is unchanged: the directive stays the earliest supported release, whatever
+  baseline rule is unchanged: the directive stays the release that was decided, whatever
   the toolchain pinned to build. No other canonical pin meets that test.
 
 Why the import: Renovate rebuilds a branch from scratch whenever the package list of the

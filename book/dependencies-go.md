@@ -5,12 +5,22 @@ command-line and logging libraries a program may take, and ports from the standa
 
 ## The baseline version
 
-A module's `go` directive is the earliest Go release still supported upstream, written as
-that release's first version, `go 1.N.0`, unless a dependency requires a later patch of the
-same release. Go supports its two most recent major releases, so the baseline is the older
-of the two, and it moves when a new major release retires it. A module on an earlier
-version moves up; none requires a newer release.
+A module's `go` directive is the baseline: one Go release, the same for every module of
+every repository, written as that release's first version, `go 1.N.0`, unless a dependency
+requires a later patch of the same release. Which release is a decision, and it is written
+in one place, the [working agreement](../AGENTS.md#code): the release whose language and
+standard library the code is written against. It is set when the codebase needs what a
+release brings, and it stays until the next decision. A module on an earlier version moves
+up; none requires a newer release.
 
+- **Not the earliest release upstream supports.** That would ask the least of a consumer,
+  and would keep every module from what a later release brings; the baseline is where the
+  code needs it to be.
+- **Not the toolchain's release either.** A new Go release moves the pin that builds, in
+  each repository, as soon as Renovate proposes it; the directive stays where it was
+  decided, so a module does not start requiring a release because one came out.
+- **Every module, a test module included.** A module kept apart to hold a package's tests
+  is held to the baseline like the one it tests.
 - **`.0`, unless a dependency needs a later patch.** The directive is the minimum a builder
   and every consumer must run: a module saying `go 1.N.8` refuses to build with `1.N.4`
   under `GOTOOLCHAIN=local`, and forces every importer up with it. Patch fixes reach a build
