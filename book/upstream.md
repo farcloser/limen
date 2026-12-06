@@ -1201,3 +1201,33 @@ group moves.
 **Lifts when** uutils publishes a release that has its macOS archives: the pin moves to it,
 and the rule and this entry go in that change. Reported upstream by others
 (https://github.com/uutils/coreutils/issues/16744).
+
+## A Dyson purifier takes its credential in the clear, and proves nothing of itself
+
+**Symptom.** None in normal use. A host on the purifiers' network that announces
+`_dyson_mqtt._tcp` under a purifier's serial is dialled by whatever finds that purifier by
+discovery, and is sent the purifier's credential.
+
+**Cause.** A purifier's local control is MQTT over plain TCP, and the purifier's credential
+is the password of the client's first packet: no TLS, no certificate, nothing a client can
+ask the purifier to prove
+([duncanite/go-dyson's design](https://github.com/duncanite/go-dyson/blob/97cb9827d146f499d55d6b45c522ca19b83b9b43/docs/design.md?plain=1#L32-L33),
+and [its dial](https://github.com/duncanite/go-dyson/blob/97cb9827d146f499d55d6b45c522ca19b83b9b43/dyson/dyson.go#L224-L229)).
+The purifier announces its serial and its product type in its Multicast DNS instance name,
+for anyone on the link to read and to announce in turn. So the credential is bound to a
+name anyone can claim
+([the same design](https://github.com/duncanite/go-dyson/blob/97cb9827d146f499d55d6b45c522ca19b83b9b43/docs/design.md?plain=1#L251-L254)),
+and it crosses the network unencrypted at every connection to the real purifier. It is one
+purifier's, made from what its sticker prints, not the account's: whoever holds it drives
+that purifier's fan and, where it has one, its heater, from inside the network.
+
+**Workaround.** None in code: the protocol gives a client nothing to verify.
+duncanite/matterialize's Dyson plugin serves only a purifier whose credential the operator
+kept for it by serial, and hears announcements only on the interfaces `discover.mdns` names
+([README, "Dyson"](https://github.com/duncanite/matterialize/blob/6de996dac530ea8692046291e67301b4d2f35967/README.md#dyson)),
+so the fence is the network: a link that holds the purifiers and nothing untrusted.
+Purifiers on a link shared with untrusted devices are an accepted risk, decided and not
+overlooked.
+
+**Lifts when** Dyson's local protocol authenticates the purifier or encrypts the session.
+Not reported upstream.
