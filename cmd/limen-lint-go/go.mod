@@ -3,6 +3,6 @@
 // dependency, the YAML parser, never enters limen's zero-dependency go.mod.
 module github.com/farcloser/limen/cmd/limen-lint-go
 
-go 1.26.0
+go 1.27.0
 
 require go.yaml.in/yaml/v4 v4.0.0
