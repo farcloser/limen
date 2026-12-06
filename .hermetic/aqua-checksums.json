@@ -216,28 +216,28 @@
       "algorithm": "sha256"
     },
     {
-      "id": "github_release/github.com/packcloser/curl/v8.23.0.4/curl_8.23.0.4_darwin_arm64.tar.gz",
-      "checksum": "207732CB65F74FAA52FAF8AE3161062E22C842CA694EEB01F540F6195F662F7F",
+      "id": "github_release/github.com/packcloser/curl/v8.23.0.5/curl_8.23.0.5_darwin_arm64.tar.gz",
+      "checksum": "6E3F244471D58578F9A3AB6E1E448472C00A0BABAB53E2904C0137954AA644F4",
       "algorithm": "sha256"
     },
     {
-      "id": "github_release/github.com/packcloser/curl/v8.23.0.4/curl_8.23.0.4_linux_amd64.tar.gz",
-      "checksum": "4CA9C7FE74E8ED856B49BA3A53AD89C0F0893730891FFF706F95498461389F25",
+      "id": "github_release/github.com/packcloser/curl/v8.23.0.5/curl_8.23.0.5_linux_amd64.tar.gz",
+      "checksum": "5F963B88BE16A424EFF06E61CCB639B127BEAA046598CED5232CEDD5661487CB",
       "algorithm": "sha256"
     },
     {
-      "id": "github_release/github.com/packcloser/curl/v8.23.0.4/curl_8.23.0.4_linux_arm64.tar.gz",
-      "checksum": "1AC02F2D5E83337DD3CD621AFFD25EF88F978335DA752FB73CB7A5A6EE757986",
+      "id": "github_release/github.com/packcloser/curl/v8.23.0.5/curl_8.23.0.5_linux_arm64.tar.gz",
+      "checksum": "0E2F36885A6DA09208F889A0F7541CAE176F82E2BDD1458FB7C4CDB4535423F0",
       "algorithm": "sha256"
     },
     {
-      "id": "github_release/github.com/packcloser/curl/v8.23.0.4/curl_8.23.0.4_windows_amd64.tar.gz",
-      "checksum": "2EEDF74C6FC7014FEA84EA7C144C33AC4A11A74F14AC9AC0C3CEB0C5BDA52E58",
+      "id": "github_release/github.com/packcloser/curl/v8.23.0.5/curl_8.23.0.5_windows_amd64.tar.gz",
+      "checksum": "994BC1048163951E8C7C424D0FB3985F72C97914C04CEA9277CE1AA2A64481B1",
       "algorithm": "sha256"
     },
     {
-      "id": "github_release/github.com/packcloser/curl/v8.23.0.4/curl_8.23.0.4_windows_arm64.tar.gz",
-      "checksum": "463F15FF954D0A98FA40588614E0821885379BA72B9EAE539E245E86F9DD066C",
+      "id": "github_release/github.com/packcloser/curl/v8.23.0.5/curl_8.23.0.5_windows_arm64.tar.gz",
+      "checksum": "C98DC1EA1E71EFFFF12A9CD0A5FAF5F173D8968C23A7A5A5837FD67C82EDCEDB",
       "algorithm": "sha256"
     },
     {
