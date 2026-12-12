@@ -1255,3 +1255,27 @@ for a failed command, in place of `go test`'s.
 
 **Lifts when** gotestsum exits non-zero on a run in which it counted a failure. Not
 reported upstream.
+
+## gh refuses a bundle when it could not build its Sigstore verifier, and hides why
+
+**Symptom.** `Install hermetic` fails on one leg of a run, after both checksums passed:
+"Error: failed to choose verifier based on provided bundle issuer: public good verifier is
+not available (initialization may have failed)"
+([job](https://github.com/packcloser/testbin/actions/runs/49010140616/job/150749273970)).
+The same commit verifies on the other legs.
+
+**Cause.** `gh attestation verify` builds its verifier for Sigstore's public instance when
+it starts. When that fails it prints the cause under verbose output only and goes on
+without the verifier
+([sigstore.go](https://github.com/cli/cli/blob/9171e63e7e6028db976bd064d9f65ce62c93d2ff/pkg/cmd/attestation/verification/sigstore.go#L78-L86)),
+then refuses any bundle of that issuer with the message above
+([the same file](https://github.com/cli/cli/blob/9171e63e7e6028db976bd064d9f65ce62c93d2ff/pkg/cmd/attestation/verification/sigstore.go#L221-L222)):
+a failure to start reads as a refusal of the file. What failed in the run above is not
+known, its cause being among what was not printed.
+
+**Workaround.** The `setup-hermetic` action verifies again, up to five times, when gh's
+answer is that message and only then, with a warning on the run each time; any other
+refusal is the verdict at once.
+
+**Lifts when** gh fails with the cause when it cannot build a verifier the bundle needs, or
+builds it again itself. Not reported upstream.
