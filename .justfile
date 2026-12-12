@@ -28,7 +28,7 @@ build-lint-go:
     mkdir -p "$LIMEN_BUILD/tools" && GOOS='' GOARCH='' go -C cmd/limen-lint-go build -o "$LIMEN_BUILD/tools/" .
 
 test-lint-go:
-    cd cmd/limen-lint-go && "$LIMEN_BUILD/tools/gotestsum" -- -count=1 -timeout "${TEST_GO_TIMEOUT:-10m}" ./...
+    cd cmd/limen-lint-go && "$LIMEN_BUILD/tools/gotestsum" --post-run-command "bash -c '[ \"\$TESTS_FAILED\" = 0 ]'" -- -count=1 -timeout "${TEST_GO_TIMEOUT:-10m}" ./...
 
 # The `lint converge` lane (.limen/just/lint.just), run for real. limen
 # declares no derived file of its own, so its lint passes the lane vacuously

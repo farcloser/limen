@@ -12,9 +12,14 @@ import 'lib.just'
 
 default: unit
 
-# `go test` runs through gotestsum (same exit semantics; GOTESTSUM_FORMAT picks
-# the output). -count=1 defeats the result cache. TEST_GO_TIMEOUT overrides the
-# timeout from the root .justfile.
+# `go test` runs through gotestsum (GOTESTSUM_FORMAT picks the output).
+# -count=1 defeats the result cache. TEST_GO_TIMEOUT overrides the timeout from
+# the root .justfile.
+#
+# gotestsum exits with `go test`'s status, and `go test` says ok for a test
+# binary that ended with status 0 before its tests did (a test that execs,
+# say): gotestsum counts those tests as failed and still exits 0. Its count is
+# the verdict, so every run carries the check below (book/upstream.md).
 #
 # A PASSING test's output is hidden twice over (go test drops it without -v;
 # gotestsum's default format hides it), so debug prints look like they never
@@ -37,10 +42,12 @@ _prepare:
         just _test-prepare
     fi
 
+gotestsum_counted := '''--post-run-command "bash -c '[ \"\$TESTS_FAILED\" = 0 ] || { echo \"gotestsum counted \$TESTS_FAILED failed or unfinished test(s)\" >&2; exit 1; }'"'''
+
 # Unit tests.
 unit: (_banner "test go" "unit") _prepare (_go-tool "gotestsum" "gotest.tools/gotestsum")
     CGO_ENABLED="{{ go_cgo }}" \
-        "$LIMEN_BUILD/tools/gotestsum" -- -count=1 -timeout "${TEST_GO_TIMEOUT:-10m}" ./...
+        "$LIMEN_BUILD/tools/gotestsum" {{ gotestsum_counted }} -- -count=1 -timeout "${TEST_GO_TIMEOUT:-10m}" ./...
 
 # Unit tests under the race detector. External linkmode: the detector injects
 # runtime/cgo, and hardened CGO_CFLAGS make those objects reference libc
@@ -71,7 +78,7 @@ race: (_banner "test go" "race") _prepare (_go-tool "gotestsum" "gotest.tools/go
         printf '%s\n' "$probe" >&2
         exit 1
     fi
-    "$LIMEN_BUILD/tools/gotestsum" -- -count=1 -timeout "${TEST_GO_TIMEOUT:-10m}" -ldflags=-linkmode=external -race ./...
+    "$LIMEN_BUILD/tools/gotestsum" {{ gotestsum_counted }} -- -count=1 -timeout "${TEST_GO_TIMEOUT:-10m}" -ldflags=-linkmode=external -race ./...
 
 # Every Fuzz* target for a short budget (TEST_GO_FUZZ_TIME, default 10s).
 # Driven by `go test -fuzz`, one target per invocation — only that build
@@ -196,7 +203,7 @@ cover: (_banner "test go" "cover") _prepare (_go-tool "gotestsum" "gotest.tools/
     export CGO_ENABLED="{{ go_cgo }}"
     dir="$LIMEN_BUILD/coverage"
     mkdir -p "$dir"
-    "$LIMEN_BUILD/tools/gotestsum" -- -count=1 -timeout "${TEST_GO_TIMEOUT:-10m}" -coverprofile="$dir/coverage.out" ./...
+    "$LIMEN_BUILD/tools/gotestsum" {{ gotestsum_counted }} -- -count=1 -timeout "${TEST_GO_TIMEOUT:-10m}" -coverprofile="$dir/coverage.out" ./...
     go tool cover -func="$dir/coverage.out"
     go tool cover -html="$dir/coverage.out" -o "$dir/coverage.html"
     echo "HTML report: $dir/coverage.html"
