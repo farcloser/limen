@@ -87,7 +87,8 @@ request is in step 7.
    ./limen-install && ./limen-install --status
    taciturn key list -format ssh > "$TMPDIR/closer-claudio.pub"
    ./limen-install-agent --write ~/Library/Caches/ossein \
-     --org duncanite --org farcloser --org forkcloser --org mycophonic --org packcloser \
+     --org corecloser --org duncanite --org farcloser --org forkcloser --org mycophonic \
+     --org packcloser \
      closer-claudio claudio@farcloser.world "$TMPDIR/closer-claudio.pub"
    ```
 
