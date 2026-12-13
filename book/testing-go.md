@@ -52,6 +52,11 @@ not an aggregate.
 A passing test's output is hidden twice, by `go test` without `-v` and by gotestsum's
 format: `GOTESTSUM_FORMAT=standard-verbose just do test go` shows it.
 
+A lane's verdict is gotestsum's count, not `go test`'s status alone: a test binary that ends
+with status 0 before its tests are done is `ok` to `go test`, and the lane fails on the
+tests gotestsum saw start and never finish
+([known upstream bugs](./upstream.md#gotestsum-exits-0-on-a-run-in-which-it-counted-failures)).
+
 ## The shape of the rules in Go
 
 - **The second process is the test binary.** `TestMain` reads an environment variable and,

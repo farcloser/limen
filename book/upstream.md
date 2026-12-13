@@ -1231,3 +1231,27 @@ overlooked.
 
 **Lifts when** Dyson's local protocol authenticates the purifier or encrypts the session.
 Not reported upstream.
+
+## gotestsum exits 0 on a run in which it counted failures
+
+**Symptom.** A test lane passes while its summary says "DONE … tests, … failures" and
+lists tests as `=== FAIL: … (unknown)`. Seen on forkcloser/hermetic, where a test called
+code that replaced the test process with a program that exited 0.
+
+**Cause.** `go test` takes a test binary's status 0 for a pass: it prints `ok` for the
+package whatever the binary had left to run. Go's own guard, a panic on `os.Exit(0)` inside
+a test, does not see a process replaced by `exec`. gotestsum reads the events, counts every
+test that started and never ended as failed
+([execution.go](https://github.com/gotestyourself/gotestsum/blob/c4a0df2e75a225d979a444342dd3db752b53619f/testjson/execution.go#L285-L304)),
+prints them, and then returns `go test`'s status as its own
+([main.go](https://github.com/gotestyourself/gotestsum/blob/c4a0df2e75a225d979a444342dd3db752b53619f/cmd/main.go#L305-L310)):
+the count it printed has no part in its exit.
+
+**Workaround.** Every gotestsum run of the shared test recipes carries a
+`--post-run-command` that fails when `TESTS_FAILED` is not zero
+(`.limen/just/test-go.just`, `gotestsum_counted`), which gotestsum turns into a failure of
+its own. A run that failed anyway now ends with that check's line and gotestsum's status
+for a failed command, in place of `go test`'s.
+
+**Lifts when** gotestsum exits non-zero on a run in which it counted a failure. Not
+reported upstream.
