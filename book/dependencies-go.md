@@ -20,7 +20,8 @@ up; none requires a newer release.
   each repository, as soon as Renovate proposes it; the directive stays where it was
   decided, so a module does not start requiring a release because one came out.
 - **Every module, a test module included.** A module kept apart to hold a package's tests
-  is held to the baseline like the one it tests.
+  ([a test module](./testing-go.md#a-test-module)) is held to the baseline like the one it
+  tests.
 - **`.0`, unless a dependency needs a later patch.** The directive is the minimum a builder
   and every consumer must run: a module saying `go 1.N.8` refuses to build with `1.N.4`
   under `GOTOOLCHAIN=local`, and forces every importer up with it. Patch fixes reach a build
@@ -61,7 +62,9 @@ serves it, the checksum database records it. The commit must already be on the o
 default branch: one from an unmerged branch can be rewritten or vanish, and the pin then
 names code that never landed. When a tag is wanted instead, ask the owning session for a
 release. A tool module nested in a repository requires its parent's published version like
-any other consumer, or becomes part of the parent module.
+any other consumer, or becomes part of the parent module. A
+[test module](./testing-go.md#a-test-module) does neither: it does not name its parent at
+all, and is built with it in a workspace the recipes write at run time.
 
 The baseline refuses `replace` by default (gomoddirectives), and `exclude` with it, being a
 replace by other means.

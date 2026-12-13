@@ -36,7 +36,8 @@ Recipes do not run in your shell's environment; they run in one the `.justfile` 
   overridable by a project's own `.justfile`: explicit and tracked, never ambient. The one
   exception is `GOWORK`: a `go.work` in the tree (or a parent) deliberately puts recipes into
   workspace mode, at the eyes-open cost that a build under an active workspace can differ
-  from CI.
+  from CI. A [test module](./testing-go.md#a-test-module) is the one place the recipes set
+  it themselves, to a workspace they write for that module's commands alone.
 - **git's transport is the configured one**: `GIT_SSH_COMMAND` is set to the tracked
   `core.sshCommand` where one is configured. A sandbox exports a value that outranks the
   configuration, and every git a recipe spawns, the `go mod download` of a private module

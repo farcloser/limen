@@ -57,6 +57,45 @@ with status 0 before its tests are done is `ok` to `go test`, and the lane fails
 tests gotestsum saw start and never finish
 ([known upstream bugs](./upstream.md#gotestsum-exits-0-on-a-run-in-which-it-counted-failures)).
 
+## A test module
+
+Tests that need a dependency the library must not have live in a module of their own,
+`internal/<name>/go.mod`: a conformance suite judged with another project's generated
+types, a differential test against the upstream a fork replaces. What only the tests import
+then stays out of the library's `go.mod`, where every consumer would inherit it as a
+version floor and as `go.sum` lines. The tests lose nothing: they are black-box already, a
+`package <name>_test` that imports the library by its path.
+
+- **Where.** `internal/<name>/`, one level, any name, as many as a repository needs. The
+  lanes find it by its place, as they find `cmd/<name>/go.mod`: nothing declares it, so
+  nothing can forget to, and a suite that no lane enters is a suite that never runs.
+  Under `internal/`, no other module can import it.
+- **It never names its parent.** No `require` of the parent, no `replace`
+  ([no replace, ever](./dependencies-go.md#no-replace-ever)): the tests are of this tree,
+  and a requirement would name a published version. Alone, the module does not build, which
+  is the truth about it.
+- **A workspace, written at run time.** Every lane runs the module's commands under a
+  `go.work` of the root and the module that it writes into `.build/work/<name>/`: nothing
+  committed says where a module is built from. A project recipe that builds in the module
+  (a test binary run as root, say) depends on `do::test::go::_go-work` and sets
+  `GOWORK="$LIMEN_BUILD/work/<name>/go.work"`, and never writes a workspace of its own.
+- **Tidy, the parent aside.** `go mod tidy` does not read a workspace: run plainly in the
+  module, it adds the parent at whatever version is published. The module's `go.mod` and
+  `go.sum` are what tidy writes with the parent supplied from the tree, less the parent;
+  `just do lint go mod` holds them to that and `just do fix go mod` writes it, so a plain
+  tidy, a person's or Renovate's, is repaired by the fix.
+- **Every lane enters it.** `lint go` (golangci-lint on the module's own rendered
+  configuration, vet, tidiness, licenses, NilAway), `fix go`, the vulnerability scan, and
+  `test go`: `unit`, `race` and `fuzz` run the root, then each test module; a fuzz target's
+  corpus is beside its package, in the test module.
+- **One coverage figure.** `cover` measures the root module by every test there is of it:
+  its own run, and each test module's run with the root's packages as what is measured.
+  `TEST_GO_COVER_MIN` gates the two together, so moving a suite into a test module moves
+  no figure.
+- **The parent is another module to the formatter.** gci groups the parent's import with
+  the owner's other modules, not as the local module: `just do fix go` regroups a file
+  moved from the root.
+
 ## The shape of the rules in Go
 
 - **The second process is the test binary.** `TestMain` reads an environment variable and,

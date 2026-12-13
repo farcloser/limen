@@ -9,16 +9,17 @@ import (
 
 // excludeNestedModules keeps the formatters of dir's module out of the
 // modules beneath it that the Go lanes enter on their own: a command that is
-// a module (cmd/<name>/go.mod), the list go_modules_init builds in
-// .limen/just/lib.just. golangci-lint's linters load packages and stop at a
-// nested go.mod; its formatters walk the directories and do not, so a file
-// of such a module would be formatted twice, under this module's
-// configuration and under its own, and the two need not agree: gci's
-// localmodule section is the module the configuration is rendered for.
+// a module (cmd/<name>/go.mod) and a test module (internal/<name>/go.mod),
+// the list go_modules_init builds in .limen/just/lib.just. golangci-lint's
+// linters load packages and stop at a nested go.mod; its formatters walk the
+// directories and do not, so a file of such a module would be formatted
+// twice, under this module's configuration and under its own, and the two
+// need not agree: gci's localmodule section is the module the configuration
+// is rendered for.
 func excludeNestedModules(base *baseline, dir string) error {
 	var nested []string
 
-	for _, pattern := range []string{"cmd/*/" + goModFile} {
+	for _, pattern := range []string{"cmd/*/" + goModFile, "internal/*/" + goModFile} {
 		// The pattern is a constant: Glob fails on a malformed one alone.
 		found, _ := filepath.Glob(filepath.Join(dir, filepath.FromSlash(pattern)))
 		for _, mod := range found {
