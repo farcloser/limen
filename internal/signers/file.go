@@ -48,6 +48,7 @@ func Save(path string, list List) error {
 	}
 
 	if err == nil {
+		// #nosec G302 -- public keys in a tracked file: readable by all, by design.
 		err = os.Chmod(name, filePermissions)
 	}
 
