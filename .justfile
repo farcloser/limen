@@ -14,7 +14,7 @@ default:
 
 lint: build-lint-go do::lint::default do::lint::go::default do::lint::go::deadcode
 fix: build-lint-go do::fix::default do::fix::go::default
-test: do::test::go::unit do::test::go::race do::test::go::cover test-lint-go test-lint-converge
+test: do::test::go::unit do::test::go::race do::test::go::cover test-lint-go test-lint-converge test-go-test-module
 security: do::security::default
 
 # limen-lint-go is the second binary of limen's release (see .release-go.yaml),
@@ -151,6 +151,105 @@ test-lint-converge:
     printf '.github/\n' > .converge
     refused "a directory that is GitHub's" "is not a path a derived file may have"
     echo "lint converge: in sync, stale and restored, undeclared, misspelled; a directory changed, short, long and restored, ok"
+
+# The Go lanes on a test module (internal/<name>/go.mod, book/testing-go.md),
+# run for real. limen has none, so its own lint and test pass those loops
+# vacuously: a scratch repository with a copy of the shared recipes, a root
+# module, and a module beneath it that holds the root's only test and imports
+# it without requiring it, on every platform the tests run on. What it holds
+# is what a platform can get wrong: the workspace's paths, written by one go
+# and matched by another against the directory it stands in.
+test-go-test-module:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    # The pins are this checkout's, wherever the lanes run from.
+    export HERMETIC_CONFIG="${HERMETIC_CONFIG:-$PWD/.hermetic/hermetic.yaml}"
+    scratch=$(mktemp -d "${TMPDIR:-/tmp}/go-test-module.XXXXXX")
+    out="$scratch.out"
+    # Out of the scratch before it goes: Windows does not remove a directory
+    # a process still stands in.
+    here="$PWD"
+    trap 'cd "$here" && rm -rf "$scratch" "$scratch.link" "$out"' EXIT
+    mkdir -p "$scratch/.limen/tools" "$scratch/internal/checks"
+    cp -R .limen/just "$scratch/.limen/just"
+    cp .limen/tools/go.mod .limen/tools/go.sum "$scratch/.limen/tools/"
+    cd "$scratch"
+    git init -q .
+    git config core.autocrlf false
+    printf '%s\n' 'module example.test/lib' '' 'go 1.27.0' > go.mod
+    printf '%s\n' '// Package lib is the module under test.' 'package lib' '' \
+        '// Double is twice n.' 'func Double(n int) int {' '	return n + n' '}' > lib.go
+    printf '%s\n' 'module example.test/lib/internal/checks' '' 'go 1.27.0' > internal/checks/go.mod
+    printf '%s\n' 'package checks_test' '' 'import (' '	"os"' '	"testing"' '' '	"example.test/lib"' ')' '' \
+        'func TestDouble(t *testing.T) {' \
+        '	if lib.Double(2) != 4 || os.Getenv("CHECKS_FAIL") != "" {' '		t.Fatal("Double(2) is not 4")' '	}' '}' \
+        > internal/checks/checks_test.go
+    {
+        printf '%s\n' "import '.limen/just/main.just'" '' \
+            '# A recipe of the project that builds in the test module: the workspace' \
+            '# the lanes write, by the recipe that writes it.' \
+            'built: do::test::go::_go-work'
+        # shellcheck disable=SC2016 # the recipe's own text: expanded when it runs, not here
+        printf '%s\n' '    GOWORK="$LIMEN_BUILD/work/checks/go.work" go -C internal/checks vet ./...'
+    } > .justfile
+    git add -A
+    passes() {
+        if ! "${@:2}" > "$out" 2>&1; then
+            echo "failed, want it to pass: $1" >&2
+            cat "$out" >&2
+            exit 1
+        fi
+    }
+    refused() {
+        if "${@:3}" > "$out" 2>&1; then
+            echo "passed, want it to fail: $1" >&2
+            cat "$out" >&2
+            exit 1
+        fi
+        if ! grep -qF -- "$2" "$out"; then
+            echo "failed without saying \"$2\": $1" >&2
+            cat "$out" >&2
+            exit 1
+        fi
+    }
+    entered() {
+        if ! grep -qF -- '→ internal/checks' "$out"; then
+            echo "the lane did not enter the test module: $1" >&2
+            cat "$out" >&2
+            exit 1
+        fi
+    }
+    passes "vet, the test module in its workspace on every platform" just do lint go vet
+    entered "lint go vet"
+    passes "a test module that does not name its parent is tidy" just do lint go mod
+    entered "lint go mod"
+    passes "the root's tests, then the test module's" just do test go unit
+    entered "test go unit"
+    CHECKS_FAIL=1 refused "a test that fails in the test module" "Double(2) is not 4" just do test go unit
+    # The root has no test of its own: its whole coverage is the test module's.
+    TEST_GO_COVER_MIN=100 passes "the root's coverage counts what the test module reaches" just do test go cover
+    passes "a project recipe in the lanes' workspace" just built
+    # What a plain `go mod tidy` leaves, were the parent published: refused, repaired.
+    cp internal/checks/go.mod "$scratch.mod"
+    printf '%s\n' '' 'require example.test/lib v0.1.0' >> internal/checks/go.mod
+    refused "a test module that requires its parent" "-require example.test/lib v0.1.0" just do lint go mod
+    passes "fix takes the parent out of the test module's go.mod" just do fix go mod
+    if ! cmp -s internal/checks/go.mod "$scratch.mod"; then
+        echo "fix go mod left the test module's go.mod other than it was before the parent was required:" >&2
+        cat internal/checks/go.mod >&2
+        exit 1
+    fi
+    rm -f "$scratch.mod"
+    # A checkout reached through a link has two names; the workspace holds
+    # one. Not on Windows, where git-bash's ln copies.
+    if [ "{{ os() }}" != windows ]; then
+        ln -s "$scratch" "$scratch.link"
+        cd "$scratch.link"
+        passes "the test module's tests, the checkout reached through a link" just do test go unit
+        passes "vet, the checkout reached through a link" just do lint go vet
+        cd "$scratch"
+    fi
+    echo "go test module: vetted, tidy, tested, covered, built by a project recipe; a required parent refused and repaired; through a link, ok"
 
 # Host-side helper, not baseline: presupposes macOS, UTM and a provisioned
 # Windows VM (book/vm_testing.md). The VM mounts this repository's parent as

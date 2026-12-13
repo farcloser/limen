@@ -54,7 +54,8 @@ unwraps to the old one (`ErrCorrupt` in erofs matches `ErrInvalid` too), so ever
 reverse, moving faults out from under a sentinel consumers test, is.
 
 **Where the lint does not reach, the rule still does.** golangci-lint skips generated
-files, and the lint lane enters a nested module only when it is a command under `cmd/`
+files, and the lint lane enters a nested module only when it is a command under `cmd/` or a
+test module under `internal/`
 ([linting Go](./linting-go.md), "Every module, from inside it"), so a bare `fmt.Errorf` in a
 generated file or in a module elsewhere is never reported: the binding's errors above were
 59 such sites. The fix goes in the

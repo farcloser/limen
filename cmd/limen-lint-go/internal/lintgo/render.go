@@ -50,6 +50,10 @@ func load(dir string) (baseline, report, error) {
 
 	applied.found = found
 
+	if err := excludeNestedModules(&base, dir); err != nil {
+		return baseline{}, report{}, err
+	}
+
 	return base, applied, nil
 }
 

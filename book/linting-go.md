@@ -76,14 +76,19 @@ recipe asks `limen-lint-go disabled revive` for the rules the rendered configura
 and fails on a directive naming one: remove it, or move the finding to the linter that owns
 the check now.
 
-**Every module, from inside it.** Each Go lint lane runs on the root module and on every
+**Every module, from inside it.** Each Go lint lane runs on the root module, on every
 command that is a module of its own (`cmd/<name>/go.mod`, the shape `build go` builds from
-inside), because golangci-lint, vet and the analyzers stop at a nested `go.mod`: a module
-not entered is a module not linted. The configuration is rendered per module, the baseline
-with that module's own `.lint-go.yaml` when it has one, so a command's carve-outs are its
-own; the tidiness, license and NilAway lanes, the vulnerability scan of `just security` and
-`just do fix go` follow the same list. A tool module under `.limen/tools/` is not project
-code and is not on it; the test lane still runs the root module alone.
+inside) and on every [test module](./testing-go.md#a-test-module)
+(`internal/<name>/go.mod`), because golangci-lint, vet and the analyzers stop at a nested
+`go.mod`: a module not entered is a module not linted. The configuration is rendered per
+module, the baseline with that module's own `.lint-go.yaml` when it has one, so a
+command's carve-outs are its own; the tidiness, license and NilAway lanes, the
+vulnerability scan of `just security` and `just do fix go` follow the same list. The
+formatters do not stop at a nested `go.mod`, they walk the directories: a module's rendered
+configuration keeps them out of the modules on the list beneath it, each formatted once,
+under its own. A tool module under `.limen/tools/` is not project code and is not on the
+list; the test lanes run the root and the test modules, and leave a command that is a
+module to the project.
 
 **What limen enforces** (the `lintgo` rule, Go modules only): `.limen/lint-go.yaml` is
 content-pinned, created when missing and overwritten when drifted; a missing root `.lint-go.yaml`
