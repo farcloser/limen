@@ -82,8 +82,11 @@ inside), because golangci-lint, vet and the analyzers stop at a nested `go.mod`:
 not entered is a module not linted. The configuration is rendered per module, the baseline
 with that module's own `.lint-go.yaml` when it has one, so a command's carve-outs are its
 own; the tidiness, license and NilAway lanes, the vulnerability scan of `just security` and
-`just do fix go` follow the same list. A tool module under `.limen/tools/` is not project
-code and is not on it; the test lane still runs the root module alone.
+`just do fix go` follow the same list. The formatters do not stop at a nested `go.mod`,
+they walk the directories: a module's rendered configuration keeps them out of the modules
+on the list beneath it, each formatted once, under its own. A tool module under
+`.limen/tools/` is not project code and is not on it; the test lane still runs the root
+module alone.
 
 **What limen enforces** (the `lintgo` rule, Go modules only): `.limen/lint-go.yaml` is
 content-pinned, created when missing and overwritten when drifted; a missing root `.lint-go.yaml`

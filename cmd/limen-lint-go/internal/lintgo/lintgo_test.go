@@ -275,6 +275,69 @@ func TestMergeAppendsExclusions(t *testing.T) {
 	}
 }
 
+// TestFormattersStopAtAModuleTheLanesEnter: a module's formatters are kept
+// out of each command beneath it that is a module of its own, the overlay's
+// own paths kept beside them; a directory with no
+// go.mod, and a module elsewhere, are still this module's to format; and the
+// nested module's own configuration excludes nothing.
+func TestFormattersStopAtAModuleTheLanesEnter(t *testing.T) {
+	t.Parallel()
+
+	root := writeModule(t, `golangci:
+  formatters:
+    exclusions:
+      paths: [gen/]
+`)
+
+	for _, dir := range []string{"cmd/tool", "cmd/plain", "other/module"} {
+		if err := os.MkdirAll(filepath.Join(root, filepath.FromSlash(dir)), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for _, dir := range []string{"cmd/tool", "other/module"} {
+		mod := filepath.Join(root, filepath.FromSlash(dir), "go.mod")
+		if err := os.WriteFile(mod, []byte("module "+moduleAcme+"/"+dir+"\n\ngo 1.26\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	config, stderr, code := run(t, root, baselineSmall, renderCmd)
+	if code != 0 {
+		t.Fatal(stderr)
+	}
+
+	_, formatters, found := strings.Cut(config, "formatters:")
+	if !found {
+		t.Fatalf("no formatters section:\n%s", config)
+	}
+
+	for _, want := range []string{"- gen/", "- ^cmd/tool/"} {
+		if !strings.Contains(formatters, want) {
+			t.Errorf("the formatters' excluded paths lack %q:\n%s", want, formatters)
+		}
+	}
+
+	for _, unwanted := range []string{"plain", "other"} {
+		if strings.Contains(formatters, unwanted) {
+			t.Errorf("the formatters exclude %q, which no lane formats on its own:\n%s", unwanted, formatters)
+		}
+	}
+
+	var out, errs bytes.Buffer
+	if code := lintgo.Run(
+		[]string{"-C", filepath.Join(root, "cmd", "tool"), renderCmd},
+		&out,
+		&errs,
+	); code != 0 {
+		t.Fatal(errs.String())
+	}
+
+	if strings.Contains(out.String(), "paths:") {
+		t.Errorf("a module with none beneath it excludes paths:\n%s", out.String())
+	}
+}
+
 // TestMergeSettings: a scalar overrides, a list appends (a repeat is a note),
 // a list of named mappings merges by name.
 func TestMergeSettings(t *testing.T) {
