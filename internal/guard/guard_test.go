@@ -57,6 +57,9 @@ const (
 	// answer write, each once, on a request to quit.
 	parentAnswered = "the parent answered"
 	lateAnswer     = "answered after its parent had gone"
+	// alternated is how many lines the alternating part writes, one on each
+	// of its two streams in turn.
+	alternated = 400
 	// guardOf starts the name of a part that is the guard itself, and
 	// pipedGuardOf that of one whose command writes to it through a pipe.
 	guardOf      = "guard of "
@@ -103,6 +106,17 @@ func play(part string) int {
 		}
 
 		say(child.Process.Pid)
+	case "leaves one outside":
+		// Starts a process that leaves the group with the command's streams
+		// in its hands, names it and ends.
+		return leaveOutside()
+	case "stays beside one outside":
+		// The same, and stays.
+		if code := leaveOutside(); code != 0 {
+			return code
+		}
+
+		time.Sleep(lingerFor)
 	case "linger":
 		time.Sleep(lingerFor)
 	case "announced linger":
@@ -181,6 +195,20 @@ func play(part string) int {
 			say("tick")
 			time.Sleep(countEvery)
 		}
+	case "names its streams":
+		// What its two streams are, said on the second: the first may be
+		// one nobody reads.
+		_, _ = fmt.Fprintln(os.Stderr, streamKind(os.Stdout), streamKind(os.Stderr))
+	case "alternates":
+		// A line on each stream in turn, each a write of its own.
+		for line := range alternated {
+			stream := os.Stdout
+			if line%2 == 1 {
+				stream = os.Stderr
+			}
+
+			_, _ = fmt.Fprintln(stream, line)
+		}
 	case "crowd then hog":
 		// More processes than the guard's first listing of a group holds,
 		// and the leader over the limit among them.
@@ -199,7 +227,7 @@ func play(part string) int {
 		// "piped guard of <part>": the same, the command's output reaching
 		// the guard through a pipe, as it does when the guard's caller gives
 		// it anything but a file. The guard then waits for the command until
-		// the last process holding the pipe has gone.
+		// the last process of its group holding the pipe has gone.
 		var stdout, stderr io.Writer = os.Stdout, os.Stderr
 
 		inner, isGuard := strings.CutPrefix(part, guardOf)
@@ -234,6 +262,24 @@ func play(part string) int {
 // and anything else through a pipe.
 type notAFile struct{ io.Writer }
 
+// streamKind is what a helper's stream is: a file, a pipe or a device.
+func streamKind(stream *os.File) string {
+	info, err := stream.Stat()
+
+	switch {
+	case err != nil:
+		return err.Error()
+	case info.Mode().IsRegular():
+		return "file"
+	case info.Mode()&os.ModeNamedPipe != 0:
+		return "pipe"
+	case info.Mode()&os.ModeCharDevice != 0:
+		return "device"
+	default:
+		return info.Mode().String()
+	}
+}
+
 // hog takes memory in steps, touching every page, and holds it a while. The
 // taking is another goroutine's and hog waits for it: asked to quit, a Go
 // program prints the stack of a goroutine that waits, and "stack unavailable"
@@ -264,6 +310,24 @@ func take(blocks chan<- int) {
 	time.Sleep(time.Second)
 
 	blocks <- len(held)
+}
+
+// leaveOutside starts a process that leaves the group, and so the guard,
+// and holds the helper's two streams for as long as it stays. It writes that
+// process's identifier, and returns the helper's exit code.
+func leaveOutside() int {
+	child := helper("linger")
+	apart(child)
+
+	if err := child.Start(); err != nil {
+		say(err)
+
+		return 1
+	}
+
+	say(child.Process.Pid)
+
+	return 0
 }
 
 // helper is this binary playing a part, as a command a helper starts itself.
@@ -544,6 +608,106 @@ func TestAProcessPastTheLimitIsFoundInACrowd(t *testing.T) {
 
 	if got.result.Killed != 1 || !strings.Contains(got.report, "limen guard: ended process ") {
 		t.Errorf("result = %+v, want the one process over the limit ended by name\n%s", got.result, got.report)
+	}
+}
+
+// guardedInto runs this binary playing a part under the guard, its two
+// streams the ones given, which the test closes.
+func guardedInto(t *testing.T, part string, stdout, stderr *os.File) {
+	t.Helper()
+
+	// Before anything that ends the test: a directory with an open file in
+	// it is not removed on Windows.
+	t.Cleanup(func() {
+		_ = stdout.Close()
+		_ = stderr.Close()
+	})
+
+	if !guard.Supported() {
+		t.Skip("no memory guard on this platform")
+	}
+
+	result, err := guard.Run(t.Context(), guard.Options{Limit: limit, Stdout: stdout, Stderr: stderr},
+		"env", helperEnv+"="+part, os.Args[0])
+	if err != nil || result.ExitCode != 0 {
+		t.Fatalf("result = %+v, err = %v, want a command that ended well", result, err)
+	}
+}
+
+// openFile opens a file for writing, created when it is not there.
+func openFile(t *testing.T, name string) *os.File {
+	t.Helper()
+
+	file, err := os.OpenFile(name, os.O_WRONLY|os.O_CREATE, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return file
+}
+
+// openNoFile opens a stream that is no file, whatever name it is given.
+func openNoFile(t *testing.T, _ string) *os.File {
+	t.Helper()
+
+	return openFile(t, os.DevNull)
+}
+
+// A command whose guard was given a file does not write to it: it writes to
+// a pipe, and the guard to the file. A stream that is no file is the
+// command's as it is.
+func TestACommandIsHandedAPipeWhereItsGuardHasAFile(t *testing.T) {
+	t.Parallel()
+
+	for name, test := range map[string]struct {
+		stdout func(t *testing.T, name string) *os.File
+		want   string
+	}{
+		"two files":          {stdout: openFile, want: "pipe pipe"},
+		"a file and no file": {stdout: openNoFile, want: "device pipe"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			said := filepath.Join(dir, "stderr")
+
+			guardedInto(t, "names its streams", test.stdout(t, filepath.Join(dir, "stdout")), openFile(t, said))
+
+			written, err := os.ReadFile(said)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if got := strings.TrimSpace(string(written)); got != test.want {
+				t.Errorf("the command's streams were %q, want %q", got, test.want)
+			}
+		})
+	}
+}
+
+// Two streams the guard has on one file reach it as one: what the command
+// wrote on each in turn is in the file in the order it was written, where
+// two pipes copied apart would mix it.
+func TestTwoStreamsOnOneFileKeepTheirOrder(t *testing.T) {
+	t.Parallel()
+
+	name := filepath.Join(t.TempDir(), "output")
+
+	guardedInto(t, "alternates", openFile(t, name), openFile(t, name))
+
+	written, err := os.ReadFile(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var want strings.Builder
+	for line := range alternated {
+		want.WriteString(strconv.Itoa(line) + "\n")
+	}
+
+	if string(written) != want.String() {
+		t.Errorf("the two streams did not reach the file as written:\n%.400s", written)
 	}
 }
 

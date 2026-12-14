@@ -3,6 +3,9 @@
 package guard_test
 
 import (
+	"bytes"
+	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -27,6 +30,12 @@ const (
 	// on a process, which it reads and does not time.
 	reached = 10 * time.Second
 )
+
+// apart has a command start in a session of its own: out of the group of
+// whoever starts it.
+func apart(cmd *exec.Cmd) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+}
 
 // What the guard does with a signal sent to it, read from outside: the guard
 // is a process of its own here, since a test cannot stop or quit the process
@@ -66,20 +75,25 @@ func startGuard(t *testing.T, part string, env ...string) (*guardProcess, int) {
 	}
 
 	cmd.Env = append(append(os.Environ(), helperEnv+"="+part), env...)
-	cmd.Stdout = output
-	cmd.Stderr = output
+
+	// The guard writes to a pipe this test copies to the file. Given the
+	// file, it would hand its command a pipe of its own, and the two ways
+	// a guard learns that its command has ended, which both plays, would
+	// be one.
+	cmd.Stdout = notAFile{output}
+	cmd.Stderr = cmd.Stdout
 
 	if err = cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
 
-	_ = output.Close()
-
 	started := &guardProcess{cmd: cmd, output: name, done: make(chan struct{})}
 
 	go func() {
-		// How the guard ended is the test's to read from what it wrote.
+		// How the guard ended is the test's to read from what it wrote,
+		// all of which is in the file when the wait is over.
 		_ = cmd.Wait()
+		_ = output.Close()
 
 		close(started.done)
 	}()
@@ -377,4 +391,111 @@ func TestAStoppedGuardStopsItsCommand(t *testing.T) {
 
 	started.wait(t)
 	waitGone(t, pid)
+}
+
+// outsider is the process a part left outside its group, named on the first
+// line the part wrote. It is nobody's to end but the test's, which fails
+// when the guard took it for one of its own.
+func outsider(t *testing.T, written string) {
+	t.Helper()
+
+	first, _, _ := strings.Cut(written, "\n")
+
+	pid, err := strconv.Atoi(strings.TrimSpace(first))
+	if err != nil {
+		t.Fatalf("no process identifier in %q", written)
+	}
+
+	if !alive(pid) {
+		t.Errorf("process %d left the group, and was ended with it", pid)
+	}
+
+	_ = syscall.Kill(pid, syscall.SIGKILL)
+}
+
+// A process that left the group holds the pipe its command wrote to, for as
+// long as it lives, and the guard does not wait for it: it has what the
+// command wrote and ends a moment after the command, whether the command
+// ended by itself or the guard was told to end.
+func TestAGuardDoesNotWaitForAProcessThatLeftTheGroup(t *testing.T) {
+	t.Parallel()
+
+	if !guard.Supported() {
+		t.Skip("no memory guard on this platform")
+	}
+
+	for name, test := range map[string]struct {
+		part      string
+		cancelled bool
+	}{
+		"its command ended": {part: "leaves one outside"},
+		"it was cancelled":  {part: "stays beside one outside", cancelled: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			output := openFile(t, filepath.Join(t.TempDir(), "output"))
+			defer func() { _ = output.Close() }()
+
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+
+			if test.cancelled {
+				go cancelOnceWritten(ctx, cancel, output.Name())
+			}
+
+			started := time.Now()
+
+			result, err := guard.Run(ctx, guard.Options{Limit: limit, Stdout: output, Stderr: output},
+				"env", helperEnv+"="+test.part, os.Args[0])
+
+			// The process outside would hold the pipe half a minute.
+			if took := time.Since(started); took > lingerFor/2 {
+				t.Errorf("the guard waited %s for a process that had left the group", took)
+			}
+
+			if test.cancelled != errors.Is(err, context.Canceled) || test.cancelled == (result.ExitCode == 0) {
+				t.Errorf("result = %+v, err = %v", result, err)
+			}
+
+			written, err := os.ReadFile(output.Name())
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			outsider(t, string(written))
+		})
+	}
+}
+
+// cancelOnceWritten cancels a context when a file has its first line.
+func cancelOnceWritten(ctx context.Context, cancel context.CancelFunc, name string) {
+	for ctx.Err() == nil {
+		if written, err := os.ReadFile(name); err == nil && bytes.Contains(written, []byte("\n")) {
+			cancel()
+		}
+
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// Nor does a guard ended by a signal: with the group killed, it would
+// otherwise stay for as long as that process lives, and answer nothing.
+func TestAGuardEndedByASignalDoesNotWaitForAProcessThatLeftTheGroup(t *testing.T) {
+	t.Parallel()
+
+	started, _ := startGuard(t, pipedGuardOf+"stays beside one outside")
+
+	if err := started.cmd.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+
+	started.wait(t)
+
+	written := started.read(t)
+	if !strings.Contains(written, "the guard ended: guard: ended by a signal") {
+		t.Errorf("the guard did not say what ended it:\n%s", written)
+	}
+
+	outsider(t, written)
 }
