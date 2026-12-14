@@ -2,7 +2,10 @@ package rules
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -30,6 +33,7 @@ import (
 const (
 	ruleGoTools    = "gotools"
 	goModFile      = "go.mod"
+	goSumFile      = "go.sum"
 	goToolsDir     = ".limen/tools"
 	goToolsModFile = goToolsDir + slash + goModFile
 
@@ -121,10 +125,12 @@ var aquaGoPin = regexp.MustCompile(
 // from their go.mod files: what fix seeds a missing tool directive at, so a
 // seeded tool is the version this limen release was tested with, and the
 // floor of a tool a repository already declares, since the recipes of this
-// release are proven with these versions and no older. Each tools module
-// resolves on its own, so an isolated tool's versions are kept apart from
-// the shared module's. The zero value is a development build's: it pins
-// nothing, fix refuses to seed, and no floor is judged.
+// release are proven with these versions and no older. Every requirement is
+// kept, not the tools' alone: a module fix writes is left with none older
+// than limen's own carries (raiseToPins). Each tools module resolves on its
+// own, so an isolated tool's versions are kept apart from the shared
+// module's. The zero value is a development build's: it pins nothing, fix
+// refuses to seed, and no floor is judged.
 type ToolPins struct {
 	shared   map[string]string
 	isolated map[string]map[string]string
@@ -364,16 +370,105 @@ func isolatedGoToolsMessage(missing []string) string {
 // listSeparator joins package lists in messages.
 const listSeparator = ", "
 
-// goGetThenTidy runs one `go get` in the tools module followed by `go mod
-// tidy`, and returns the first failure's output, or "" when both succeeded.
-func goGetThenTidy(ctx context.Context, toolsRoot string, getArgs []string) string {
-	for _, args := range [][]string{getArgs, {"mod", "tidy"}} {
-		if out := runGo(ctx, toolsRoot, args...); out != "" {
-			return out
+// goGetThenTidy runs one `go get` in the tools module, raises what that left
+// below limen's own module (pinned, see raiseToPins), then `go mod tidy`,
+// and returns the first failure's output, or "" when all succeeded.
+//
+// All three or none: on a failure the module's go.mod and go.sum are put
+// back as they were before the first of them, and the failure says so, or
+// says that they could not be. The first step alone leaves a module that declares its
+// tools at limen's versions, which is all the check and a later fix look
+// for, so a raise that failed once would never be tried again.
+func goGetThenTidy(ctx context.Context, toolsRoot string, getArgs []string, pinned map[string]string) string {
+	putBack := moduleAsItIs(toolsRoot)
+
+	out := runGo(ctx, toolsRoot, getArgs...)
+	if out == "" {
+		out = raiseToPins(ctx, toolsRoot, pinned)
+	}
+
+	if out == "" {
+		out = runGo(ctx, toolsRoot, "mod", "tidy")
+	}
+
+	if out == "" {
+		return ""
+	}
+
+	if err := putBack(); err != nil {
+		return out + "; and the module could not be put back as it was: " + err.Error()
+	}
+
+	return out + "; nothing of that step is kept"
+}
+
+// moduleAsItIs reads the go.mod and go.sum of the tools module at toolsRoot
+// and returns what puts them back: the content each had, and no file where
+// there was none. A file that could not be read is left as it is found.
+func moduleAsItIs(toolsRoot string) func() error {
+	type kept struct {
+		path    string
+		content []byte
+		there   bool
+	}
+
+	var files []kept
+
+	for _, name := range []string{goModFile, goSumFile} {
+		content, err := readRepoFile(toolsRoot, name)
+		if err == nil || errors.Is(err, fs.ErrNotExist) {
+			files = append(files, kept{path: filepath.Join(toolsRoot, name), content: content, there: err == nil})
 		}
 	}
 
-	return ""
+	return func() error {
+		var failed []error
+
+		for _, file := range files {
+			if file.there {
+				failed = append(failed, os.WriteFile(file.path, file.content, filePermissions))
+
+				continue
+			}
+
+			if err := os.Remove(file.path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				failed = append(failed, err)
+			}
+		}
+
+		return errors.Join(failed...)
+	}
+}
+
+// raiseToPins moves every requirement of the tools module at toolsRoot that
+// limen's own module (pinned) carries at a newer version up to limen's, in
+// one `go get`: "" when there was nothing to raise or the raise succeeded,
+// the failure otherwise. `go get -tool` resolves a tool's requirements to
+// the minimum its upstream asks for, and limen's module may be past that, on
+// a security fix; without this a seeded module starts behind the one the
+// release ran. A requirement limen's module does not carry, or carries no
+// newer, is left as it is: nothing is added and nothing lowered.
+func raiseToPins(ctx context.Context, toolsRoot string, pinned map[string]string) string {
+	gomod, err := readRepoFile(toolsRoot, goModFile)
+	if err != nil {
+		return "could not read " + goModFile + " after go get: " + err.Error()
+	}
+
+	var specs []string
+
+	for module, have := range goModRequires(string(gomod)) {
+		if want := pinned[module]; moduleVersionOlder(have, want) {
+			specs = append(specs, module+"@"+want)
+		}
+	}
+
+	if len(specs) == 0 {
+		return ""
+	}
+
+	slices.Sort(specs)
+
+	return runGo(ctx, toolsRoot, append([]string{goGetVerb}, specs...)...)
 }
 
 // goToolsPassMessage is the check and fix wording for a complete module.
@@ -442,12 +537,13 @@ func missingGoModToolsMessage(missing []string) string {
 // go directive in a Go repository; `tools` and the aqua-pinned go elsewhere),
 // adds the missing directives there with `go get -tool` at the versions this
 // limen's own tools modules pin (pins; never @latest, which would make the
-// seeded version depend on the day fix ran) followed by `go mod tidy`. The
+// seeded version depend on the day fix ran), raises any other requirement
+// that left older than limen's own, and runs `go mod tidy`. The
 // root go.mod is never read for directives, let alone rewritten. Renovate
 // bumps the seeded versions from there. A development build carries no pins
 // and ends as an advisory instead of seeding. The go steps need the pinned go
-// on PATH and the network — when either is unavailable the rule ends as an
-// advisory carrying the exact command to run by hand.
+// on PATH and the network: when either is unavailable the module is left as
+// it was and the rule ends as an advisory, to run fix again.
 func remediateGoTools(ctx context.Context, root string, pins ToolPins) Outcome {
 	rootMod := rootGoMod(root)
 
@@ -466,7 +562,7 @@ func remediateGoTools(ctx context.Context, root string, pins ToolPins) Outcome {
 
 	toolsMod, err := readRepoFile(root, goToolsModFile)
 	if err != nil {
-		return goToolsAdvisory(goToolsModFile, "could not read "+goToolsModFile+": "+err.Error(), nil)
+		return goToolsAdvisory(goToolsModFile, "could not read "+goToolsModFile+": "+err.Error())
 	}
 
 	missing := missingGoModTools(string(toolsMod), requiredGoTools(rootMod))
@@ -558,6 +654,7 @@ func raiseGoTools(
 		ctx,
 		filepath.Join(root, goToolsDir),
 		specs,
+		pins.shared,
 		behindGoToolsMessage(shared),
 		"raised to this limen's pins: ",
 		" (go -C "+goToolsDir+" get -tool, then go -C "+goToolsDir+" mod tidy)",
@@ -579,7 +676,7 @@ func ensureGoToolsModule(root string, rootMod []byte) (string, *Outcome) {
 
 	seed := bareToolsGoMod(string(rootMod), aquaGoDirective(root))
 	if err := writeFile(root, goToolsModFile, seed); err != nil {
-		advisory := goToolsAdvisory(goToolsModFile, "could not write "+goToolsModFile+": "+err.Error(), nil)
+		advisory := goToolsAdvisory(goToolsModFile, "could not write "+goToolsModFile+": "+err.Error())
 
 		return "", &advisory
 	}
@@ -610,20 +707,21 @@ func seedIsolatedGoTools(ctx context.Context, root string, rootMod []byte, pins 
 }
 
 // goToolsGet moves the tool directives in the tools module to specs
-// (`pkg@version` adds or moves one), then tidies. The
+// (`pkg@version` adds or moves one), raises its other requirements to
+// pinned, limen's own, then tidies. The
 // step done reads prefix, the specs, suffix; when a go step fails the
-// advisory carries failure (the check's wording) and the command to run by
-// hand.
+// advisory carries failure (the check's wording) and what go said.
 func goToolsGet(
 	ctx context.Context,
 	toolsRoot string,
 	specs []string,
+	pinned map[string]string,
 	failure, prefix, suffix string,
 ) (string, *Outcome) {
 	getArgs := append([]string{goGetVerb, goToolFlag}, specs...)
 
-	if out := goGetThenTidy(ctx, toolsRoot, getArgs); out != "" {
-		advisory := goToolsAdvisory(goToolsModFile, failure+"; "+out, getArgs)
+	if out := goGetThenTidy(ctx, toolsRoot, getArgs, pinned); out != "" {
+		advisory := goToolsAdvisory(goToolsModFile, failure+"; "+out)
 
 		return "", &advisory
 	}
@@ -646,6 +744,7 @@ func addPinnedGoTools(ctx context.Context, toolsRoot string, pins ToolPins, miss
 		ctx,
 		toolsRoot,
 		specs,
+		pins.shared,
 		missingGoModToolsMessage(missing),
 		"added tool directive(s) for ",
 		" at this limen's pins (go -C "+goToolsDir+" get -tool, then go -C "+goToolsDir+" mod tidy)",
@@ -683,8 +782,9 @@ func unpinnedGoToolAdvisory(path, failure, pkg string) Outcome {
 }
 
 // remediateIsolatedGoTool seeds one isolated tool module and pins its
-// directive at the version this limen's own module for it requires; nil on
-// success, the advisory otherwise.
+// directive at the version this limen's own module for it requires, with no
+// other requirement older than that module's; nil on success, the advisory
+// otherwise.
 func remediateIsolatedGoTool(ctx context.Context, root string, rootMod []byte, name string, pins ToolPins) *Outcome {
 	modFile := isolatedGoModFile(name)
 	pkg := isolatedGoTools[name]
@@ -701,15 +801,15 @@ func remediateIsolatedGoTool(ctx context.Context, root string, rootMod []byte, n
 			"// "+name+"'s own module: its dependency graph stays exactly its upstream's,\n"+
 				"// which a shared tools module could not promise (book/tooling.md).\n")
 		if err := writeFile(root, modFile, seed); err != nil {
-			advisory := goToolsAdvisory(modFile, "could not write "+modFile+": "+err.Error(), nil)
+			advisory := goToolsAdvisory(modFile, "could not write "+modFile+": "+err.Error())
 
 			return &advisory
 		}
 	}
 
 	getArgs := []string{goGetVerb, goToolFlag, pkg + "@" + version}
-	if out := goGetThenTidy(ctx, filepath.Join(root, goToolsDir, name), getArgs); out != "" {
-		advisory := goToolsAdvisory(modFile, isolatedGoToolsMessage([]string{name})+"; "+out, getArgs)
+	if out := goGetThenTidy(ctx, filepath.Join(root, goToolsDir, name), getArgs, pins.isolated[name]); out != "" {
+		advisory := goToolsAdvisory(modFile, isolatedGoToolsMessage([]string{name})+"; "+out)
 
 		return &advisory
 	}
@@ -782,18 +882,14 @@ func runGo(ctx context.Context, dir string, args ...string) string {
 	return fmt.Sprintf("`go %s` failed (%v: %s)", strings.Join(args, " "), err, strings.TrimSpace(string(combined)))
 }
 
-// goToolsAdvisory is the outcome when a go step could not run: the manual
-// commands are spelled out.
-func goToolsAdvisory(path, reason string, getArgs []string) Outcome {
-	manual := "go mod tidy"
-	if getArgs != nil {
-		manual = "go -C " + goToolsDir + " " + strings.Join(getArgs, " ") + " && go -C " + goToolsDir + " mod tidy"
-	}
-
+// goToolsAdvisory is the outcome when a tools module could not be written.
+// The remedy is fix again and no command to run by hand: `go get -tool` by
+// hand would leave the module without what fix raises after it.
+func goToolsAdvisory(path, reason string) Outcome {
 	return Outcome{
 		Rule:    ruleGoTools,
 		Action:  ActionAdvisory,
 		Path:    path,
-		Message: reason + " — run it by hand with the pinned go on PATH: " + manual,
+		Message: reason + " — run limen fix again with the pinned go on PATH and the network",
 	}
 }

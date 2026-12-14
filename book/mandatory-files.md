@@ -402,7 +402,10 @@ first, each at the version the root requires for its module, and leave the root 
 are there; the baseline's are removed, since the tools module declares them. A directive whose
 package no `require` provides (the root module's own) cannot be built from another module: the
 rule ends as an advisory naming it and the root keeps every directive. When the pinned `go` or
-the network is unavailable, the rule ends as an advisory carrying the exact command. The version is the one
+the network is unavailable, the rule ends as an advisory and keeps nothing of the step that
+failed: the remedy is `limen fix` again, and no command run by hand, which would leave the
+module without the requirements `fix` raises after the directive
+([tooling](./tooling.md#go-built-tools-are-gomod-tools)). The version is the one
 limen's own `.limen/tools/go.mod` (or `.limen/tools/<name>/go.mod`, for an isolated tool)
 requires in the running release, never `@latest`, which would make what a repository receives
 depend on the day `fix` ran; Renovate bumps it from there. That version is also a floor: a
