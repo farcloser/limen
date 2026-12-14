@@ -182,7 +182,13 @@ those versions are a floor. The `gotools` rule fails a required tool declared be
 limen's version of it, in `.limen/tools/go.mod` or in an isolated tool's module, naming the
 tool and both versions, and `limen fix` raises it with `go get -tool <pkg>@<version>`; on a
 Renovate bump of limen the checksum workflow's fix does it on that branch, so a tool moves
-with the release that needs it. Above the floor the version stays the project's: Renovate
+with the release that needs it. A module fix writes, to create it or to add or raise a tool
+in it, is left with no requirement older than limen's own module of that name carries:
+`go get -tool` resolves a tool's requirements to the least its upstream asks for, and limen's
+module may be past that on a security fix, which a repository enrolled that day would
+otherwise start without. The check holds the tools alone; in a module fix has no cause to
+write, a requirement moves on the repository's own alerts. Above the floor the version
+stays the project's: Renovate
 moves it ahead as before, and fix never lowers one. Only the tools limen requires are held;
 one the project added is its own. This narrows what "the project's own module" meant: the
 project still owns the file and may run ahead, but not behind. A development build of limen

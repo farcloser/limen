@@ -12,8 +12,20 @@ import (
 )
 
 // The fake go (see TestMain and installGoStub): `go get -tool a@v1
-// b@v2` appends the directives, each with its version in a comment, to the go.mod in the working directory;
-// `go mod tidy` and anything else succeed silently.
+// b@v2` appends the directives, each with its version in a comment, to the go.mod in the working directory,
+// and the one requirement every tool is given here, at the version its
+// upstream asks for (stubDep, stubDepUpstream), unless the module already
+// has it, and a line of go.sum; `go get m@v` records that requirement, or
+// fails once where the working directory holds stubFailsTheRaise, which it
+// removes; `go mod tidy` and anything else succeed silently.
+
+const (
+	stubDep         = "example.com/upstream/dep"
+	stubDepUpstream = "v1.0.0"
+	// stubFailsTheRaise names the file that makes the fake go fail a plain
+	// `go get` once, in the module that holds it.
+	stubFailsTheRaise = ".the-raise-fails-once"
+)
 
 const goModBare = "module example.com/proj\n\ngo 1.26\n"
 
@@ -90,20 +102,42 @@ tool go.uber.org/nilaway/cmd/nilaway
 
 func runGoStub() int {
 	args := os.Args[1:]
-	if len(args) < 2 || args[0] != "get" || args[1] != "-tool" {
+	if len(args) < 2 || args[0] != "get" {
 		return 0 // `go mod tidy` and anything else: succeed silently
 	}
 
 	var lines []string
 
-	for _, arg := range args[2:] {
-		pkg, version, _ := strings.Cut(arg, "@")
+	if args[1] == "-tool" {
+		for _, arg := range args[2:] {
+			pkg, version, _ := strings.Cut(arg, "@")
 
-		// The version rides along as a comment, which the directive parser
-		// ignores, so a test can tell what fix seeded; and as the requirement
-		// go would record, on the package's own path, which reads as the
-		// module that provides it and wins over an earlier line.
-		lines = append(lines, "tool "+pkg+" // @"+version, "require "+pkg+" "+version)
+			// The version rides along as a comment, which the directive parser
+			// ignores, so a test can tell what fix seeded; and as the requirement
+			// go would record, on the package's own path, which reads as the
+			// module that provides it and wins over an earlier line.
+			lines = append(lines, "tool "+pkg+" // @"+version, "require "+pkg+" "+version)
+		}
+
+		if gomod, _ := os.ReadFile("go.mod"); len(lines) > 0 && !strings.Contains(string(gomod), stubDep+" ") {
+			lines = append(lines, "require "+stubDep+" "+stubDepUpstream+" // indirect")
+		}
+
+		if len(lines) > 0 {
+			if err := os.WriteFile("go.sum", []byte("the fake go's sums\n"), 0o600); err != nil {
+				return 1
+			}
+		}
+	} else {
+		if os.Remove(stubFailsTheRaise) == nil {
+			return 1
+		}
+
+		for _, arg := range args[1:] {
+			module, version, _ := strings.Cut(arg, "@")
+
+			lines = append(lines, "require "+module+" "+version+" // indirect")
+		}
 	}
 
 	if len(lines) == 0 {
@@ -578,8 +612,8 @@ func TestFixGoToolsSeedsIsolatedBesideCompleteTools(t *testing.T) {
 	}
 }
 
-// TestFixGoToolsAdvisoryWithoutGo: no usable go → advisory carrying the
-// manual command, go.mod untouched.
+// TestFixGoToolsAdvisoryWithoutGo: no usable go → advisory that says to run
+// fix again, go.mod untouched.
 func TestFixGoToolsAdvisoryWithoutGo(t *testing.T) { // Serial by design: t.Setenv forbids t.Parallel.
 	t.Setenv("PATH", t.TempDir()) // nothing on it: no go
 
@@ -595,8 +629,8 @@ func TestFixGoToolsAdvisoryWithoutGo(t *testing.T) { // Serial by design: t.Sete
 		t.Fatalf("got %s (%s), want advisory", outcome.Action, outcome.Message)
 	}
 
-	if !strings.Contains(outcome.Message, "go -C .limen/tools get -tool") {
-		t.Errorf("advisory lacks the manual command: %s", outcome.Message)
+	if !strings.Contains(outcome.Message, "run limen fix again") {
+		t.Errorf("advisory does not say what to do: %s", outcome.Message)
 	}
 
 	data, _ := os.ReadFile(filepath.Join(dir, "go.mod"))
@@ -804,5 +838,271 @@ func TestGoToolsIsolatedBelowThisLimen(t *testing.T) {
 
 	if f := findingByRule(rules.Check(dir, policy), "gotools"); !f.OK() {
 		t.Fatalf("the rule does not pass after fix: %s", f.Message)
+	}
+}
+
+// requirementOf is the version the go.mod at path, under dir, requires for
+// module: the last line that names it, as the fake go appends, or "".
+func requirementOf(t *testing.T, dir, path, module string) string {
+	t.Helper()
+
+	data, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(path)))
+	if err != nil {
+		t.Fatalf("reading %s: %v", path, err)
+	}
+
+	all := regexp.MustCompile(`(?m)^[ \t]*(?:require[ \t]+)?`+regexp.QuoteMeta(module)+`[ \t]+(v\S+)`).
+		FindAllSubmatch(data, -1)
+	if len(all) == 0 {
+		return ""
+	}
+
+	return string(all[len(all)-1][1])
+}
+
+// limenPinsRequiring are the pins a release of this tree embeds, limen's own
+// modules also requiring stubDep: at shared in .limen/tools/go.mod, at
+// nilaway in .limen/tools/nilaway/go.mod, and not at all in golangci-lint's.
+func limenPinsRequiring(t *testing.T, shared, nilaway string) rules.ToolPins {
+	t.Helper()
+
+	read := func(path string) string {
+		data, err := os.ReadFile(filepath.Join("..", "..", filepath.FromSlash(path)))
+		if err != nil {
+			t.Fatalf("reading limen's %s: %v", path, err)
+		}
+
+		return string(data)
+	}
+
+	return rules.NewToolPins(
+		read(".limen/tools/go.mod")+"\nrequire "+stubDep+" "+shared+" // indirect\n",
+		map[string]string{
+			"golangci-lint": read(".limen/tools/golangci-lint/go.mod"),
+			"nilaway": read(
+				".limen/tools/nilaway/go.mod",
+			) + "\nrequire " + stubDep + " " + nilaway + " // indirect\n",
+		},
+	)
+}
+
+// TestFixGoToolsSeedCarriesLimenRequirements: a tools module fix creates has
+// no requirement older than limen's own module of the same name carries.
+// The tool's upstream asks for less (the fake go resolves stubDep to
+// stubDepUpstream), and limen's module is past it: on a security fix, say.
+// Each module is held to its own: golangci-lint's, where limen's module does
+// not carry the requirement, keeps what its upstream asks for.
+func TestFixGoToolsSeedCarriesLimenRequirements(t *testing.T) {
+	t.Parallel()
+
+	files := compliantFiles()
+	files["go.mod"] = goModBare
+	delete(files, ".limen/tools/go.mod")
+	dir := writeRepo(t, files)
+
+	pins := limenPinsRequiring(t, "v1.0.1", "v1.0.2")
+
+	outcome := outcomeFor(
+		rules.Fix(t.Context(), dir, rules.FixOptions{Policy: rules.DefaultPolicy(), ToolPins: pins}),
+		"gotools",
+	)
+	if outcome.Action != rules.ActionMerged {
+		t.Fatalf("got %s (%s), want merged", outcome.Action, outcome.Message)
+	}
+
+	for path, want := range map[string]string{
+		".limen/tools/go.mod":               "v1.0.1",
+		".limen/tools/nilaway/go.mod":       "v1.0.2",
+		".limen/tools/golangci-lint/go.mod": stubDepUpstream,
+	} {
+		if got := requirementOf(t, dir, path, stubDep); got != want {
+			t.Errorf("%s requires %s at %s, want %s", path, stubDep, got, want)
+		}
+	}
+}
+
+// TestFixGoToolsRaisesRequirementsOnly: when fix raises a tool, a
+// requirement older than limen's own module carries is raised with it; one
+// already past limen's is left where the project has it, and one limen's
+// module carries and this module does not is not added.
+func TestFixGoToolsRaisesRequirementsOnly(t *testing.T) {
+	t.Parallel()
+
+	const unused = "example.com/limen/only"
+
+	policy := rules.DefaultPolicy()
+	policy.ToolPins = rules.NewToolPins(
+		"module tools\n\nrequire (\n\tgithub.com/forkcloser/godolint v0.5.1\n\t"+
+			stubDep+" v1.0.2 // indirect\n\t"+unused+" v3.0.0 // indirect\n)\n",
+		nil,
+	)
+
+	for have, want := range map[string]string{"v1.0.0": "v1.0.2", "v1.0.2": "v1.0.2", "v1.5.0": "v1.5.0"} {
+		t.Run(have, func(t *testing.T) {
+			t.Parallel()
+
+			files := compliantFiles()
+			files[".limen/tools/go.mod"] = goModToolsEverywhere +
+				"\nrequire github.com/forkcloser/godolint v0.4.0\nrequire " + stubDep + " " + have + " // indirect\n"
+			dir := writeRepo(t, files)
+
+			outcome := outcomeFor(
+				rules.Fix(t.Context(), dir, rules.FixOptions{Policy: policy, ToolPins: policy.ToolPins}),
+				"gotools",
+			)
+			if outcome.Action != rules.ActionMerged {
+				t.Fatalf("got %s (%s), want merged", outcome.Action, outcome.Message)
+			}
+
+			if got := requirementOf(t, dir, ".limen/tools/go.mod", stubDep); got != want {
+				t.Errorf("%s was at %s and is at %s, want %s", stubDep, have, got, want)
+			}
+
+			if got := requirementOf(t, dir, ".limen/tools/go.mod", unused); got != "" {
+				t.Errorf("fix added %s at %s: the module did not require it", unused, got)
+			}
+		})
+	}
+}
+
+// TestGoToolsFloorIsTheToolsOnly: a module whose tools are at this limen's
+// versions passes with a requirement older than limen's own module carries,
+// and fix leaves it alone: past the seed, a requirement moves with the
+// repository's own alerts.
+func TestGoToolsFloorIsTheToolsOnly(t *testing.T) {
+	t.Parallel()
+
+	policy := rules.DefaultPolicy()
+	policy.ToolPins = rules.NewToolPins(
+		"module tools\n\nrequire (\n\tgithub.com/forkcloser/godolint v0.5.1\n\t"+stubDep+" v1.0.2 // indirect\n)\n",
+		nil,
+	)
+
+	const gomod = goModToolsEverywhere +
+		"\nrequire github.com/forkcloser/godolint v0.5.1\nrequire " + stubDep + " v1.0.0 // indirect\n"
+
+	files := compliantFiles()
+	files[".limen/tools/go.mod"] = gomod
+	dir := writeRepo(t, files)
+
+	if f := findingByRule(rules.Check(dir, policy), "gotools"); !f.OK() {
+		t.Fatalf("a requirement that is no tool was held to a floor: %s", f.Message)
+	}
+
+	outcome := outcomeFor(
+		rules.Fix(t.Context(), dir, rules.FixOptions{Policy: policy, ToolPins: policy.ToolPins}),
+		"gotools",
+	)
+	if outcome.Action != rules.ActionNone {
+		t.Fatalf("got %s (%s), want nothing done", outcome.Action, outcome.Message)
+	}
+
+	if data, _ := os.ReadFile(filepath.Join(dir, ".limen", "tools", "go.mod")); string(data) != gomod {
+		t.Errorf("fix rewrote a module it had no cause to touch:\n%s", data)
+	}
+}
+
+// TestFixGoToolsWritesAModuleWholeOrNotAtAll: a raise that fails leaves the
+// module as it was, so the rule still fails it and the next fix does the
+// whole of it. A module left with its tools declared and its requirements
+// at upstream's would pass from then on, and never be raised.
+func TestFixGoToolsWritesAModuleWholeOrNotAtAll(t *testing.T) {
+	t.Parallel()
+
+	policy := rules.DefaultPolicy()
+	policy.ToolPins = limenPinsRequiring(t, "v1.0.1", "v1.0.2")
+	opts := rules.FixOptions{Policy: policy, ToolPins: policy.ToolPins}
+
+	const nilaway = ".limen/tools/nilaway/"
+
+	files := compliantFiles()
+	files["go.mod"] = goModBare
+	files[".limen/tools/go.mod"] = goModWithTools
+	files[".limen/tools/golangci-lint/go.mod"] = goModGolangci
+	files[nilaway+stubFailsTheRaise] = ""
+	dir := writeRepo(t, files)
+
+	outcome := outcomeFor(rules.Fix(t.Context(), dir, opts), "gotools")
+	if outcome.Action != rules.ActionAdvisory || !strings.Contains(outcome.Message, "run limen fix again") ||
+		!strings.Contains(outcome.Message, "nothing of that step is kept") {
+		t.Fatalf(
+			"got %s (%s), want the advisory to say nothing is kept and to run fix again",
+			outcome.Action,
+			outcome.Message,
+		)
+	}
+
+	seeded, _ := os.ReadFile(filepath.Join(dir, filepath.FromSlash(nilaway+"go.mod")))
+	if strings.Contains(string(seeded), "nilaway/cmd/nilaway") || strings.Contains(string(seeded), stubDep) {
+		t.Errorf("the module keeps what the failed write put in it:\n%s", seeded)
+	}
+
+	if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(nilaway+"go.sum"))); err == nil {
+		t.Error("the module keeps the go.sum of the failed write")
+	}
+
+	if f := findingByRule(rules.Check(dir, policy), "gotools"); f.OK() {
+		t.Fatal("the rule passes a module whose write failed")
+	}
+
+	outcome = outcomeFor(rules.Fix(t.Context(), dir, opts), "gotools")
+	if outcome.Action != rules.ActionMerged {
+		t.Fatalf("the next fix did %s (%s), want merged", outcome.Action, outcome.Message)
+	}
+
+	if got := requirementOf(t, dir, nilaway+"go.mod", stubDep); got != "v1.0.2" {
+		t.Errorf("after the next fix %s is at %s, want v1.0.2", stubDep, got)
+	}
+
+	if f := findingByRule(rules.Check(dir, policy), "gotools"); !f.OK() {
+		t.Fatalf("the rule does not pass after fix: %s", f.Message)
+	}
+}
+
+// TestFixGoToolsPutsBackAModuleItCouldNotRaise: the same for a module that
+// was there, its tool below this limen's: a failed raise leaves it byte for
+// byte as it was, still failed for the tool, and the next fix raises both.
+func TestFixGoToolsPutsBackAModuleItCouldNotRaise(t *testing.T) {
+	t.Parallel()
+
+	policy := rules.DefaultPolicy()
+	policy.ToolPins = rules.NewToolPins(
+		"module tools\n\nrequire (\n\tgithub.com/forkcloser/godolint v0.5.1\n\t"+stubDep+" v1.0.2 // indirect\n)\n",
+		nil,
+	)
+	opts := rules.FixOptions{Policy: policy, ToolPins: policy.ToolPins}
+
+	const (
+		gomod = goModToolsEverywhere +
+			"\nrequire github.com/forkcloser/godolint v0.4.0\nrequire " + stubDep + " v1.0.0 // indirect\n"
+		gosum = "the sums the project had\n"
+	)
+
+	files := compliantFiles()
+	files[".limen/tools/go.mod"] = gomod
+	files[".limen/tools/go.sum"] = gosum
+	files[".limen/tools/"+stubFailsTheRaise] = ""
+	dir := writeRepo(t, files)
+
+	if outcome := outcomeFor(rules.Fix(t.Context(), dir, opts), "gotools"); outcome.Action != rules.ActionAdvisory {
+		t.Fatalf("got %s (%s), want advisory", outcome.Action, outcome.Message)
+	}
+
+	for name, want := range map[string]string{"go.mod": gomod, "go.sum": gosum} {
+		if got, _ := os.ReadFile(filepath.Join(dir, ".limen", "tools", name)); string(got) != want {
+			t.Errorf("%s is not as it was after the failed write:\n%s", name, got)
+		}
+	}
+
+	if f := findingByRule(rules.Check(dir, policy), "gotools"); f.OK() {
+		t.Fatal("the rule passes a module whose tool is still below this limen's")
+	}
+
+	if outcome := outcomeFor(rules.Fix(t.Context(), dir, opts), "gotools"); outcome.Action != rules.ActionMerged {
+		t.Fatalf("the next fix did %s (%s), want merged", outcome.Action, outcome.Message)
+	}
+
+	if got := requirementOf(t, dir, ".limen/tools/go.mod", stubDep); got != "v1.0.2" {
+		t.Errorf("after the next fix %s is at %s, want v1.0.2", stubDep, got)
 	}
 }
