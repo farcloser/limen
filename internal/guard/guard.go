@@ -22,6 +22,15 @@
 // lend the command the terminal, so a command that reads the terminal is
 // stopped by it.
 //
+// The command never writes to a file of the guard's: where a stream the
+// guard was given is one, the command gets a pipe and the guard copies it
+// (offFiles says why). The guard then has the command's end when the last
+// process of the group that holds the pipe has gone. One that left the group
+// holds it too, and is not waited for: the guard stops copying a moment
+// after the command has ended (lastWords). What that process writes from
+// then on is lost, and more: the pipe has no reader, so the write fails, and
+// a process that does not handle that is ended by it (SIGPIPE).
+//
 // What is read is what the process costs the machine, not what it has in
 // core: on macOS the physical footprint, which counts the pages the kernel
 // compressed or swapped out, on Linux resident memory plus swap. Resident
@@ -52,9 +61,18 @@ const DefaultInterval = 20 * time.Millisecond
 // outright. A Go program asked to quit stops what it was doing, prints its
 // goroutines' stacks and exits, and what it leaves by exiting (its stacks,
 // and for a fuzz worker its input) is lost if it is killed first: a second
-// is room for that on a machine already short of memory. One that ignores
-// the request, or cannot answer it, goes on for that second.
+// is room for that on a machine already short of memory, as long as the
+// stacks are not written to a file (offFiles). One that ignores the
+// request, or cannot answer it, goes on for that second.
 const grace = time.Second
+
+// lastWords is how long after the command has ended the guard goes on
+// copying what was written to a pipe of its own. The last process of a group
+// asked to quit is killed a grace after the request, which is a grace after
+// its leader at the latest; the second grace is the guard's, to copy what
+// that process wrote. A pipe still open then is held by a process that left
+// the group.
+const lastWords = 2 * grace
 
 // mebibyte is the unit limits are reported in.
 const mebibyte = 1 << 20
@@ -140,10 +158,10 @@ const (
 )
 
 // Run starts the command, ends any process of its group that passes the
-// limit, and returns when the command has ended. Nothing of the group is left
-// running behind it: cancelling the context kills the group, and so does a
-// signal that ends the guard (the package comment says which, and what the
-// others do).
+// limit, and returns when the command has ended, with what it wrote where
+// the guard copies it. Nothing of the group is left running behind it:
+// cancelling the context kills the group, and so does a signal that ends the
+// guard (the package comment says which, and what the others do).
 func Run(ctx context.Context, opts Options, name string, args ...string) (Result, error) {
 	if opts.Limit == 0 {
 		return Result{ExitCode: exitFailure}, ErrLimit
@@ -165,8 +183,10 @@ func Run(ctx context.Context, opts Options, name string, args ...string) (Result
 	cmd := exec.Command(name, args...)
 	cmd.Dir = opts.Dir
 	cmd.Stdin = opts.Stdin
-	cmd.Stdout = opts.Stdout
-	cmd.Stderr = opts.Stderr
+	cmd.Stdout, cmd.Stderr = offFiles(opts.Stdout, opts.Stderr)
+	// Without it the wait for the command lasts as long as the pipe's last
+	// holder lives, and a guard told to end hears nothing meanwhile.
+	cmd.WaitDelay = lastWords
 
 	// Before the command starts: a signal that arrived in between would end
 	// the guard with its group running.
@@ -200,6 +220,48 @@ func Run(ctx context.Context, opts Options, name string, args ...string) (Result
 	}
 
 	return result, watchErr
+}
+
+// throughPipe hides a file from os/exec, which hands a command a file as it
+// is and anything else through a pipe it copies from.
+type throughPipe struct{ file *os.File }
+
+func (stream throughPipe) Write(written []byte) (int, error) {
+	return stream.file.Write(written) //nolint:wrapcheck // the file's own error is the caller's to read.
+}
+
+// offFiles are the command's two streams as os/exec is given them: one that
+// is a regular file goes through a pipe. A process asked to quit writes its
+// stacks a few bytes at a time, and each write to a file waits on the file
+// system: on a busy one they outlast the grace many times over, where a
+// pipe takes them at once, and the process would be killed in the middle of
+// its answer. Two streams on one file are one value, which os/exec gives
+// one pipe: their lines keep their order.
+func offFiles(stdout, stderr io.Writer) (toStdout, toStderr io.Writer) {
+	toStdout, outInfo := offFile(stdout)
+	toStderr, errInfo := offFile(stderr)
+
+	if outInfo != nil && errInfo != nil && os.SameFile(outInfo, errInfo) {
+		toStderr = toStdout
+	}
+
+	return toStdout, toStderr
+}
+
+// offFile is a stream behind a pipe when it is a regular file, with what the
+// file is; any other stream as it is, and nil.
+func offFile(stream io.Writer) (io.Writer, os.FileInfo) {
+	file, isFile := stream.(*os.File)
+	if !isFile || file == nil {
+		return stream, nil
+	}
+
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		return stream, nil
+	}
+
+	return throughPipe{file}, info
 }
 
 // watcher is one guarded command's state between two readings.

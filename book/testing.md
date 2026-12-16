@@ -160,7 +160,10 @@ with an unnamed gap is not done.
   process to quit before it kills it: a worker that exits leaves its input behind as a
   finding, with its goroutines' stacks, and the fuzzer keeps nothing of a worker that was
   killed. The stacks say what was allocating unless that goroutine was running on another
-  thread than the one that took the signal, for which Go prints "stack unavailable". The
+  thread than the one that took the signal, for which Go prints "stack unavailable". A run
+  whose output goes to a file writes to a pipe, and the guard to the file: Go writes a
+  traceback a few bytes at a time, and to a file on a busy disk that outlasts, many times
+  over, the moment a process is given to answer. The
   guard reads the processes on each tick, so the limit is what
   a process settles under, not a ceiling on its last burst; and it bounds each process, so
   a run's ceiling is the limit times the workers and the coordinator. Where a platform
