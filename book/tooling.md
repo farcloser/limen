@@ -640,6 +640,12 @@ pins:
   produced, so the bump is made by hand, on purpose. Before the entry, two scripts carried
   the same URL with no checksum at all
   ([farcloser/ossein#109](https://github.com/farcloser/ossein/pull/109)).
+- **A program a test runs is a tool, not a pin of this file.** The reference encoder or
+  decoder a suite holds its package to is pinned through hermetic, as a package of the local
+  registry when the standard one has none (packcloser/testbin's `ffmpeg` and `flac`). Fetched
+  by a project recipe from an entry here, it is on PATH only where that recipe ran: the shared
+  race and fuzz lanes run a shared recipe alone, and a test that needs the program fails or
+  skips there.
 
 The methods, each a way to obtain a sha256 the entry can stand behind:
 
