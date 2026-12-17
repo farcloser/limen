@@ -752,9 +752,20 @@ directory, a new one included: a lock file a compromised SDK wrote is in the pul
 diff like any other change, and the defence against that SDK is its pin's `verify:` method.
 
 The workflow answers Renovate's pushes alone. A push by anyone else to a `renovate/` branch
-(the fix a bump needs, made by hand) runs nothing of it, and that tree is converged by hand,
-`just fix` and `just converge`, as on any other branch: a commit signed as the bot over a
-tree someone else pushed is not something the workflow gives out.
+runs nothing of it: a commit signed as the bot over a tree someone else pushed is not
+something the workflow gives out. That push also ends Renovate's care of the branch: a
+commit by an author outside `gitIgnoredAuthors` marks it as modified, Renovate stops
+rebasing it, and it goes stale as `main` moves.
+
+So a bump that needs a fix by hand is not fixed on Renovate's branch. It is one whose release
+changed what a project's own file must say (the shape of a `verify:` line, for one): the
+bumped limen refuses the file on Renovate's push, the run commits nothing, and no file
+satisfies both releases. It travels on a branch of the project's own, cut from `main`, as one
+change: the pins Renovate's commit moved (the tool's, and each workflow caller's `uses:`
+line), the fixed file, and what the workflow would have written, made by hand in its order:
+`just fix`, `limen pins refresh` where the repository has a `pins.yaml`, `just converge`
+where it declares one. It is reviewed as any change, and Renovate closes its own pull
+request once `main` carries the version.
 
 <a id="two-runs-per-renovate-bump"></a>
 **Two runs per bump, the first one red — by design.** Renovate's push is a bare commit: the
