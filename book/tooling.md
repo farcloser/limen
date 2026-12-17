@@ -757,6 +757,17 @@ the workflow does not judge is the content of a declared file, or of a file unde
 directory, a new one included: a lock file a compromised SDK wrote is in the pull request's
 diff like any other change, and the defence against that SDK is its pin's `verify:` method.
 
+Two files are declared for every repository, by limen and in no `.converge`: the `go.mod` of
+a [test module](./testing-go.md#a-test-module) (`internal/<name>/go.mod`) and the `go.sum`
+beside it, where git tracks each as a regular file. Renovate tidies a Go module it bumps with
+a plain `go mod tidy`, which in a test module adds a requirement of the parent that
+`lint go mod` holds to be untidy, so a bump there arrived red. The same job that writes
+nothing runs `just do fix go mod` before the project's recipe, and the last job commits the
+two files under the same rule as a declared file: their names from its own checkout, their
+bytes from the archive. The recipe tidies every module of the tree; a change it makes
+anywhere else is one nothing declares, and fails the job like any other. A repository with a
+test module and no `.converge` runs the two jobs for this alone.
+
 The workflow answers Renovate's pushes alone. A push by anyone else to a `renovate/` branch
 runs nothing of it: a commit signed as the bot over a tree someone else pushed is not
 something the workflow gives out. That push also ends Renovate's care of the branch: a
@@ -780,7 +791,9 @@ every tool that needs the new pin refuses to install. Minutes later the checksum
 fix-up commit lands and its run is the green one. A red run on a Renovate commit that touches
 `.hermetic/hermetic.yaml`, followed by a green run on the bot's fix-up, is the expected shape of such
 a pull request, and the red says what it is (with derived files, one more: green comes with
-the commit that converges them). The fix-up's own runs start once the workflow's last job
+the commit that converges them). A Go module bump in a repository with a test module has the
+same shape: red on `lint go mod` at Renovate's commit, green at the commit that tidies the
+test module. The fix-up's own runs start once the workflow's last job
 has approved them, a second runner after the push. It is not made to look otherwise: a job that
 skipped the run as "neutral" would add a checkout to every run of every repository and a run
 that ends without linting, worse than a true red; and hosted Renovate cannot refresh the

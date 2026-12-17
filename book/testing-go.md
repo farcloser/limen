@@ -83,7 +83,10 @@ version floor and as `go.sum` lines. The tests lose nothing: they are black-box 
   module, it adds the parent at whatever version is published. The module's `go.mod` and
   `go.sum` are what tidy writes with the parent supplied from the tree, less the parent;
   `just do lint go mod` holds them to that and `just do fix go mod` writes it, so a plain
-  tidy, a person's or Renovate's, is repaired by the fix.
+  tidy, a person's or Renovate's, is repaired by the fix. Renovate's is a plain one on every
+  Go module bump, and nobody is there to run the fix: on its branches the checksum workflow
+  does, and commits the two files
+  ([files derived from a pin](./tooling.md#files-derived-from-a-pin-converge)).
 - **Every lane enters it.** `lint go` (golangci-lint on the module's own rendered
   configuration, vet, tidiness, licenses, NilAway), `fix go`, the vulnerability scan, and
   `test go`: `unit`, `race` and `fuzz` run the root, then each test module; a fuzz target's

@@ -10,10 +10,13 @@
 # regenerate .hermetic/aqua-checksums.json (a bumped pin with a stale checksum breaks
 # every install) and, when the branch bumps farcloser/limen, run the branch's
 # own pinned `limen fix` so the canonical files move with the pin. One fix-up
-# commit. Then, in a repository that declares files derived from its pins
-# (.converge, book/tooling.md), the project's `converge` recipe regenerates
-# them in a job that can write nothing, and a second commit carries what it
-# changed there.
+# commit. Then the files a bump leaves stale are regenerated in a job that
+# can write nothing, and a second commit carries what changed there: the
+# go.mod and go.sum of each test module (internal/<name>/go.mod), which
+# Renovate's `go mod tidy` leaves requiring the parent, by `just do fix go
+# mod`; and, in a repository that declares files derived from its pins
+# (.converge, book/tooling.md), those files, by the project's `converge`
+# recipe.
 #
 # A WRITE workflow, hardened:
 # - `push:` on the branch prefix, never pull_request_target, and Renovate's
@@ -31,8 +34,9 @@
 #   recipe, holds contents: read and nothing else.
 # - What `converge` produced reaches the branch as file contents, never as
 #   code: its archive is read entry by entry and never unpacked, for what
-#   .converge names alone, read by `finish` from the head it checks out
-#   itself: tracked regular files, and directories of tracked files, each
+#   .converge names and each test module's go.mod and go.sum alone, read by
+#   `finish` from the head it checks out itself: tracked regular files, and
+#   directories of tracked files, each
 #   under git's own name for it, outside .git, .github, .limen and
 #   .hermetic. A file is committed under its declared name. Under a
 #   declared directory the names are the run's, since a generator makes
@@ -78,17 +82,20 @@ jobs:
       oid: ${{ steps.commit.outputs.oid }}
       # The head the next jobs read: that commit, or the one that fired the run.
       head: ${{ steps.head.outputs.head }}
-      # Whether the project declares derived files.
+      # Whether the tree holds derived files: the project's declaration, or
+      # a test module.
       converge: ${{ steps.declared.outputs.converge }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Does the project declare derived files
+      - name: Does the tree hold derived files
         id: declared
+        # :(glob), so `*` is one segment: internal/<name>/go.mod and nothing
+        # deeper, the modules the Go lanes hold to be test modules.
         run: |
-          if [ -f .converge ]; then
+          if [ -f .converge ] || [ -n "$(git ls-files -- ':(glob)internal/*/go.mod')" ]; then
             echo "converge=true" >> "$GITHUB_OUTPUT"
           fi
 
@@ -256,8 +263,9 @@ jobs:
         run: echo "head=${OID:-$(git rev-parse HEAD)}" >> "$GITHUB_OUTPUT"
 
   converge:
-    # The project's own recipe for the files a pin leaves stale (a lock file
-    # an SDK bump moves): branch-controlled code, and whatever a bumped
+    # The recipes for the files a bump leaves stale: limen's own for a test
+    # module's go.mod and go.sum, the project's for what it declares (a lock
+    # file an SDK bump moves). Branch-controlled code, and whatever a bumped
     # artifact runs inside it, so the job reads the repository and writes
     # nothing; what it changed leaves as an artifact `finish` judges.
     needs: update
@@ -275,7 +283,18 @@ jobs:
       - name: Install hermetic (pinned, verified)
         uses: ./.github/actions/setup-hermetic
 
+      - name: Tidy the test modules
+        # Renovate's gomodTidy is a plain `go mod tidy`, which reads no
+        # workspace: in a test module it resolves the import of the parent
+        # by requiring it, at whatever is published. The Go lanes hold that
+        # requirement to be untidy (`lint go mod`), and this is their repair.
+        # The recipe tidies every module; a change it makes outside a test
+        # module is one nothing declares, and `finish` refuses the run.
+        if: hashFiles('internal/*/go.mod') != ''
+        run: just do fix go mod
+
       - name: Run the project's converge recipe
+        if: hashFiles('.converge') != ''
         run: just converge
 
       - name: Collect what it changed
@@ -343,7 +362,11 @@ jobs:
           work="$(mktemp -d)"
           trap 'rm -rf "${work}"' EXIT
           # The declaration is read from this job's own checkout, never from
-          # the artifact: one path a line, `#` lines and empty ones skipped.
+          # the artifact: the project's .converge, when it has one, and what
+          # is declared for every repository, the go.mod of each test module
+          # (internal/<name>/go.mod, `*` held to one segment) and the go.sum
+          # beside it, where each is a tracked regular file. One path a line,
+          # `#` lines and empty ones skipped.
           # A path is one tracked file under git's own name for it (`./x`,
           # `a//x` and a pathspec all name files the patterns below would
           # not see), regular, or, ending in a slash, a directory that holds
@@ -362,6 +385,23 @@ jobs:
           }
           : > "${work}/declared"
           : > "${work}/declared-dirs"
+          : > "${work}/declaration"
+          if [ -f .converge ]; then
+            cat .converge > "${work}/declaration"
+          fi
+          git ls-files -z -- ':(glob)internal/*/go.mod' > "${work}/test-modules"
+          while IFS= read -r -d '' mod; do
+            # The list below is read by lines: a name holding a newline
+            # would declare each of its lines.
+            case "${mod}" in
+              *[[:cntrl:]]*) continue ;;
+            esac
+            for path in "${mod}" "${mod%go.mod}go.sum"; do
+              if tracked_as "${path}" && [ -f "${path}" ] && [ ! -L "${path}" ]; then
+                printf '%s\n' "${path}" >> "${work}/declared"
+              fi
+            done
+          done < "${work}/test-modules"
           while IFS= read -r line || [ -n "${line}" ]; do
             path="${line%$'\r'}"
             case "${path}" in
@@ -396,8 +436,10 @@ jobs:
               echo "::error::.converge: ${path} is not a tracked regular file under that exact name"
               exit 1
             fi
-            printf '%s\n' "${path}" >> "${work}/declared"
-          done < .converge
+            # Once: a path named twice, by .converge or by it and the list
+            # above, would be sent twice in one commit.
+            grep -Fxq -- "${path}" "${work}/declared" || printf '%s\n' "${path}" >> "${work}/declared"
+          done < "${work}/declaration"
           # A name the run gave, under a declared directory: plain segments
           # (none empty, `.`, `..` or git's own, no control character), so
           # the name is the path it reads as and stays below the directory.
@@ -470,7 +512,7 @@ jobs:
           if [ -n "${undeclared}" ]; then
             # The names are the run's: no control character of theirs
             # reaches the log, where a line is a command to the runner.
-            echo "::error::converge changed what .converge does not declare:${undeclared//[[:cntrl:]]/?}"
+            echo "::error::converge changed what .converge does not declare and no test module's go.mod or go.sum is:${undeclared//[[:cntrl:]]/?}"
             exit 1
           fi
           # A declared file is committed under the declaration's name, this
@@ -648,10 +690,11 @@ jobs:
           fi
 
       - name: Say that converge failed
-        # The recipe's own failure: nothing of it was committed, the runs of
-        # the head above are approved, and this run is red for it.
+        # A recipe's own failure, the tidy's or the project's: nothing of it
+        # was committed, the runs of the head above are approved, and this
+        # run is red for it.
         # Timed out counts: such a job is not reported as failed.
         if: ${{ !cancelled() && needs.converge.result != 'success' && needs.converge.result != 'skipped' }}
         run: |
-          echo "::error::the project's converge recipe did not finish: the derived files were left as they were"
+          echo "::error::the converge job did not finish, the test modules' tidy or the project's converge recipe: the derived files were left as they were"
           exit 1
