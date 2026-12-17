@@ -146,18 +146,33 @@ func convergeTree() map[string]string {
 		"xy/k.txt":                 "k\n",
 		"src/main.go":              "package main\n",
 		"uni/\u00e9.txt":           "e\n",
+		// Two test modules, one with no go.sum, and a go.mod one directory
+		// too deep to be one.
+		"internal/conformance/go.mod": "module example/fixture/internal/conformance\n",
+		"internal/conformance/go.sum": "sum\n",
+		"internal/conformance/x.go":   "package conformance\n",
+		"internal/nosum/go.mod":       "module example/fixture/internal/nosum\n",
+		"internal/deep/er/go.mod":     "module example/fixture/internal/deep/er\n",
+		"internal/target/mod":         "module example/fixture/internal/target\n",
+		"go.mod":                      "module example/fixture\n",
 	}
 }
 
+// noConverge, as a case's declaration, is a repository with no .converge.
+const noConverge = "\x00"
+
 // convergeRepo makes a committed repository of convergeTree, a link to a
-// directory and one to a tracked file, and the given .converge.
+// directory, one to a tracked file and a go.mod that is one where a test
+// module's would be, and the given .converge.
 func convergeRepo(t *testing.T, declared string) string {
 	t.Helper()
 
 	dir := t.TempDir()
 
 	files := convergeTree()
-	files[".converge"] = declared
+	if declared != noConverge {
+		files[".converge"] = declared
+	}
 
 	for name, content := range files {
 		path := filepath.Join(dir, filepath.FromSlash(name))
@@ -170,8 +185,14 @@ func convergeRepo(t *testing.T, declared string) string {
 		}
 	}
 
-	for link, target := range map[string]string{"linked": "real", "filelink": "single.lock"} {
-		if err := os.Symlink(target, filepath.Join(dir, link)); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, "internal", "linkmod"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	for link, target := range map[string]string{
+		"linked": "real", "filelink": "single.lock", "internal/linkmod/go.mod": "../target/mod",
+	} {
+		if err := os.Symlink(target, filepath.Join(dir, filepath.FromSlash(link))); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -316,6 +337,11 @@ func runCommitStep(t *testing.T, script, tools, repo, temp string) (failed bool,
 		content, err := base64.StdEncoding.DecodeString(addition.Contents)
 		if err != nil {
 			t.Fatalf("an addition's contents are not base64: %v", err)
+		}
+
+		// One commit names a path once: a map would hide the second.
+		if _, twice := sent.additions[addition.Path]; twice {
+			t.Fatalf("the payload adds %s twice", addition.Path)
 		}
 
 		sent.additions[addition.Path] = string(content)
@@ -515,6 +541,94 @@ func hostileConvergeCases() []convergeCase {
 	return cases
 }
 
+// testModuleConvergeCases are runs over what every repository declares
+// without saying so: the go.mod of a test module (internal/<name>/go.mod)
+// and the go.sum beside it, each a tracked regular file, and nothing else of
+// the module or of the tree.
+func testModuleConvergeCases() []convergeCase {
+	const (
+		undeclared = "does not declare"
+		mod        = "internal/conformance/go.mod"
+		sum        = "internal/conformance/go.sum"
+	)
+
+	return []convergeCase{
+		{
+			name: "a test module's go.mod and go.sum, with no .converge", declared: noConverge,
+			status:    []string{" M " + mod, " M " + sum},
+			files:     map[string]string{mod: "tidy\n", sum: "tidy sum\n"},
+			additions: map[string]string{mod: "tidy\n", sum: "tidy sum\n"},
+		},
+		{
+			name:     "a test module's files unchanged, with no .converge",
+			declared: noConverge,
+			status: []string{
+				" M " + mod,
+			},
+			files: map[string]string{mod: "module example/fixture/internal/conformance\n"},
+		},
+		{
+			name: "nothing changed, with no .converge", declared: noConverge,
+		},
+		{
+			name: "a test module's go.mod beside a declared file", declared: "single.lock\n",
+			status:    []string{" M " + mod, " M single.lock"},
+			files:     map[string]string{mod: "tidy\n", "single.lock": "LOCK\n"},
+			additions: map[string]string{mod: "tidy\n", "single.lock": "LOCK\n"},
+		},
+		{
+			name: "a test module's go.mod that .converge names too", declared: mod + "\n",
+			status: []string{" M " + mod}, files: map[string]string{mod: "tidy\n"},
+			additions: map[string]string{mod: "tidy\n"},
+		},
+		{
+			name: "a test module's go.mod and go.sum that .converge names too", declared: mod + "\n" + sum + "\n",
+			status:    []string{" M " + mod, " M " + sum},
+			files:     map[string]string{mod: "tidy\n", sum: "tidy sum\n"},
+			additions: map[string]string{mod: "tidy\n", sum: "tidy sum\n"},
+		},
+		{
+			name: "a file .converge names twice", declared: "single.lock\nsingle.lock\n",
+			status: []string{" M single.lock"}, files: map[string]string{"single.lock": "LOCK\n"},
+			additions: map[string]string{"single.lock": "LOCK\n"},
+		},
+		{
+			name: "the root module's go.mod", declared: noConverge,
+			status: []string{" M go.mod"}, files: map[string]string{"go.mod": "x\n"}, refused: undeclared,
+		},
+		{
+			name: "another file of a test module", declared: noConverge,
+			status: []string{" M internal/conformance/x.go"},
+			files:  map[string]string{"internal/conformance/x.go": "x\n"}, refused: undeclared,
+		},
+		{
+			name: "a new file in a test module", declared: noConverge,
+			status: []string{"?? internal/conformance/new.go"},
+			files:  map[string]string{"internal/conformance/new.go": "x\n"}, refused: undeclared,
+		},
+		{
+			name: "a go.sum where the test module tracks none", declared: noConverge,
+			status: []string{"?? internal/nosum/go.sum"},
+			files:  map[string]string{"internal/nosum/go.sum": "x\n"}, refused: undeclared,
+		},
+		{
+			name: "a go.mod one directory deeper than a test module's", declared: noConverge,
+			status: []string{" M internal/deep/er/go.mod"},
+			files:  map[string]string{"internal/deep/er/go.mod": "x\n"}, refused: undeclared,
+		},
+		{
+			name: "a go.mod that is a link", declared: noConverge,
+			status: []string{" M internal/linkmod/go.mod"},
+			files:  map[string]string{"internal/linkmod/go.mod": "x\n"}, refused: undeclared,
+		},
+		{
+			name: "the file a linked go.mod points at", declared: noConverge,
+			status: []string{" M internal/target/mod"},
+			files:  map[string]string{"internal/target/mod": "x\n"}, refused: undeclared,
+		},
+	}
+}
+
 // badDeclarationCases are .converge files the step refuses before it reads
 // the archive.
 func badDeclarationCases() []convergeCase {
@@ -551,7 +665,9 @@ func TestConvergeCommitStep(t *testing.T) {
 	script := liftStep(t, "finish", "id: commit")
 	tools := stepTools(t)
 
-	for _, tc := range slices.Concat(carriedConvergeCases(), hostileConvergeCases(), badDeclarationCases()) {
+	for _, tc := range slices.Concat(
+		carriedConvergeCases(), hostileConvergeCases(), testModuleConvergeCases(), badDeclarationCases(),
+	) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
@@ -696,5 +812,77 @@ func TestConvergeCollectsWhatTheCommitStepReads(t *testing.T) {
 	want := map[string]string{"gen/a.txt": "A\n", "gen/new dir/n file.txt": "n\n", "single.lock": "LOCK\n"}
 	if !mapsEqual(sent.additions, want) || !slices.Equal(sent.deletions, []string{"gen/b.txt"}) {
 		t.Errorf("sent additions %q and deletions %q, want %q and [gen/b.txt]", sent.additions, sent.deletions, want)
+	}
+}
+
+// TestConvergeIsDecidedByTheTree runs the update job's step that says
+// whether the converge job has anything to do: a .converge, or a test
+// module, and neither a go.mod deeper than one nor the root's.
+func TestConvergeIsDecidedByTheTree(t *testing.T) {
+	t.Parallel()
+	requireRunnerTools(t)
+
+	script := liftStep(t, "update", "id: declared")
+
+	for _, tc := range []struct {
+		name  string
+		files []string
+		want  bool
+	}{
+		{name: "a .converge", files: []string{".converge", "go.mod"}, want: true},
+		{name: "a test module", files: []string{"go.mod", "internal/conformance/go.mod"}, want: true},
+		{name: "both", files: []string{".converge", "internal/conformance/go.mod"}, want: true},
+		{name: "the root module alone", files: []string{"go.mod", "internal/conformance/x.go"}},
+		{name: "a go.mod deeper than a test module's", files: []string{"go.mod", "internal/deep/er/go.mod"}},
+		{name: "a command's module", files: []string{"go.mod", "cmd/tool/go.mod"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			dir, temp := t.TempDir(), t.TempDir()
+
+			for _, name := range tc.files {
+				path := filepath.Join(dir, filepath.FromSlash(name))
+				if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+					t.Fatal(err)
+				}
+
+				if err := os.WriteFile(path, []byte("x\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			for _, args := range [][]string{
+				{"init", "-q", "-b", "main"}, {"add", "-A"}, {"commit", "-q", "-m", "fixture"},
+			} {
+				run(t, dir, nil, "git", args...)
+			}
+
+			stepFile, output := filepath.Join(temp, "step.sh"), filepath.Join(temp, "output")
+			if err := os.WriteFile(stepFile, []byte(script), 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			run(
+				t,
+				dir,
+				[]string{"GITHUB_OUTPUT=" + output},
+				"bash",
+				"--noprofile",
+				"--norc",
+				"-eo",
+				"pipefail",
+				stepFile,
+			)
+
+			written, err := os.ReadFile(output)
+			if err != nil && !errors.Is(err, os.ErrNotExist) {
+				t.Fatal(err)
+			}
+
+			if got := strings.Contains(string(written), "converge=true"); got != tc.want {
+				t.Errorf("converge=true written: %v, want %v\n%s", got, tc.want, written)
+			}
+		})
 	}
 }
