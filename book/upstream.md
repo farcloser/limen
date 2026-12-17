@@ -48,24 +48,29 @@ would stop it.
 **Lifts when** aqua compares cleaned paths, case-insensitively, in this skip. Not reported
 upstream yet.
 
-## lychee retries 429 only, never a 5xx
+## lychee retries 429 only, never a 5xx or a failed connection
 
 **Symptom.** The `links` lane fails with a GitHub `503` for a link that answers `200` a
-minute later, most often a `github.com/<owner>/<repo>/blob/...` page.
+minute later, most often a `github.com/<owner>/<repo>/blob/...` page; or with `Connection
+failed` for hosts that answered the run before and the run after.
 
 **Cause.** lychee judges a rejected status retryable only when it is `429`
 ([lychee-lib/src/retry.rs](https://github.com/lycheeverse/lychee/blob/lychee-v0.24.2/lychee-lib/src/retry.rs)),
 so `max_retries` and `retry_wait_time` in `.limen/lychee.toml` never apply to a server
 error: one `503` blip is a finding. GitHub's web front answers `503` on a blob page for
-seconds to minutes at a time.
+seconds to minutes at a time. A connection that fails is final too, whatever the settings
+say: three hosts one runner could not reach failed a run in five seconds.
 
 **Workaround.** The `links` recipe (`.limen/just/security.just`) runs a second pass over the
-links that failed with a server error, once, a minute later; a `5xx` that persists past it
-is a finding, since a server still erroring after a minute may be gone. github.com's blob
+links that got no answer (a `5xx`, a failed connection, a timeout), once, a minute later,
+when no failure of the run is a verdict; what still gets no answer is a finding, since a
+host still down after a minute may be gone, held as
+[link checking](./mandatory-files.md#link-checking--limenlycheetoml) says. github.com's blob
 and tree pages are excluded in `.limen/lychee.toml`: github.com throttles them from Actions
 runners whoever owns the repository, a file we own is checked as a file by its repository's
 own lane, and a reference to someone else's file is pinned to a commit. A blip longer than
-the minute still reddens the lane, and is rerun by the author, named as this flake.
+the minute still reddens the default branch's run, and a pull request's when it adds the
+link: that run is rerun by the author, named as this flake.
 
 **Lifts when** lychee retries server errors under its own retry settings. Whether upstream
 tracks it is unverified.
