@@ -20,7 +20,7 @@ story. The toolchain is pinned in two halves:
   pattern (aqua records the posix checksums under one wrong environment otherwise) and the
   Windows download URL ending in `.exe` (the standard entry's answers 404). The pin lives in
   the Rust repository's `.hermetic/hermetic.yaml` as `rust-lang/rustup@<version>` with
-  `registry: local` (`just do tools add local,rust-lang/rustup`), not in the baseline: no
+  `registry: local` (`just do tools add rust-lang/rustup`), not in the baseline: no
   other repository pays for it. What it links is `rustup-init`.
 - **The toolchain through `rust-toolchain.toml`.** rustup reads it from the working tree, so
   the channel and components are a committed, reviewed file, the same shape as `go.mod`'s
