@@ -505,6 +505,12 @@ recipes and not aliases:
   repository (inside it, a command the copy lacks is still resolved through the real
   manifest) and with `HERMETIC_NO_GLOBAL_CONFIG=true`, so the root's own pins stay out too,
   and `add` places the new entry above the import itself.
+- **`tools add` asks the registry that holds the name.** `generate` looks a bare name up in
+  the standard registry alone, and wants `local,<name>` for a package of limen's own. Which
+  registry holds a package is limen's to know: the recipe reads the name in
+  `.limen/hermetic-registry.yaml` first, so the slug is given as it will be pinned, whatever
+  carries it, and the entry comes back with its `registry: local` line. A name both
+  registries hold resolves to limen's, the one its canonical pins use.
 - **`tools set` edits the manifest in place.** `generate -i owner/repo@version` would
   *append* a second entry for an already-present package, not update the existing one.
 - **`tools remove` edits the manifest, and only the manifest.** The recipe removes the entry,
