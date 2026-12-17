@@ -51,6 +51,11 @@ and what goes where.
 - **Answers, not menus.** Lead with the conclusion; one recommendation, not a survey. A fix
   that cuts against recorded doctrine is named as such and argued, never slipped in. When
   something is either the right call or not, say which.
+- **Signal, not noise.** A message, to the human or to another session, says only what its
+  reader needs: a result, a decision to make, or a blocker. The steps that led there, the
+  filler and the background are left out: a long message hides its point. When nothing
+  needs saying, nothing is sent. A question to the human goes first, on its own, where a
+  report cannot bury it.
 - **Correct first; the human is not asked for preferences.** The answer to "which would you
   prefer" is always the same, the correct one: proper architecture, and the decision that
   follows best practice or sets it. The session makes that choice itself and states it in
