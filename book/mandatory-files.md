@@ -483,6 +483,24 @@ It keeps its `.lint-links.toml` name from the lane's lint days, in the tool's ow
 Both configs are passed explicitly: any `--config` disables lychee's discovery of
 `./lychee.toml`.
 
+**A failure is a verdict or it is none.** A verdict is the host's own answer (a `404`, a
+`410`) or a file the tree lacks, and fails the lane at once. A link that got no answer (a
+refused or cut connection, a timeout, a `5xx`) says the host was not there that minute: when
+no failure of the run is a verdict, those links are asked again once, a minute later
+([known upstream bugs](./upstream.md)). What still gets no answer is held by the default
+branch's own runs, the daily one included, which is where a host that is gone for good is
+found. A pull request is held to the links it adds: the security workflow hands the recipe
+the commit the pull request starts from (`SECURITY_LINKS_BASE`), the recipe lists the links
+of that commit's tree and of the pull request's with lychee itself, each file read whole
+under the same configs, and a link with no answer that the base's tree holds already is
+named in the log and let through. A third party's outage is not the defect of a change that
+brought no new link to it; a second mention of a link the base holds is not an addition. The
+added lines alone are never read: a line without its neighbours is another document, where
+an item nested at four spaces is a code block and a reference's definition has no use.
+Given no base, on a laptop as on the default branch,
+the recipe holds every link; `SECURITY_LINKS_BASE=origin/main just do security links` reads
+a branch as its pull request will be read.
+
 **github.com's commit pages are asked of the API, authenticated.** github.com answers a
 page fetched from an Actions runner with `429` past lychee's retries, a commit page first,
 and lychee's `--github-token` never reaches a page: after a page fails, lychee spends the
