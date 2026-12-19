@@ -35,7 +35,8 @@ func (r presetRule) matches(t *testing.T, name string) bool {
 // third-party groups, by the dependency's name. The owner makes a package
 // ours, whatever follows it: a Go module at v2 or later carries its major
 // version in its path, and a rule that stops at owner/repo takes it for a
-// third party's.
+// third party's. A Go module published under our import host is ours by the
+// host: its path names no organization.
 func TestRenovatePresetKnowsOurOwnPackages(t *testing.T) {
 	t.Parallel()
 
@@ -87,6 +88,9 @@ func TestRenovatePresetKnowsOurOwnPackages(t *testing.T) {
 		"github.com/forkcloser/go-xz/v2",
 		"github.com/corecloser/go-example/v12",
 		"github.com/farcloser/example/nested/module",
+		"go.farcloser.world/example",
+		"go.farcloser.world/example/v2",
+		"go.farcloser.world/example/nested/module",
 	} {
 		if !atOnce.matches(t, name) {
 			t.Errorf("%s is one of ours, and its releases wait for the cooldown", name)
@@ -109,6 +113,11 @@ func TestRenovatePresetKnowsOurOwnPackages(t *testing.T) {
 		"github.com/notfarcloser/example",
 		"example.com/forkcloser/example",
 		"forkcloser",
+		"go.farcloser.world",
+		"go.farcloser.worldx/example",
+		"go-farcloser.world/example",
+		"example.com/go.farcloser.world/example",
+		"github.com/go.farcloser.world/example",
 	} {
 		if atOnce.matches(t, name) {
 			t.Errorf("%s is a third party's, and its releases skip the cooldown", name)
