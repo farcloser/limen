@@ -2,8 +2,9 @@
 
 Status: **trigger narrowed, not removed: a forked child that execs an MSYS program;
 runner-side terminator unverified.** Revised 2026-10-05, when a recipe with no process
-substitution died the same way (section 9), and 2026-11-30, when a process substitution
-read nothing and nothing died (section 10). Investigated 2026-09-29 to 2026-10-01 for
+substitution died the same way (section 9), 2026-11-30, when a process substitution
+read nothing and nothing died (section 10), and 2026-12-19, when a script with no process
+substitution returned 0 having made nothing (section 11). Investigated 2026-09-29 to 2026-10-01 for
 https://github.com/farcloser/limen/pull/192. Every claim below is marked
 verified (V) or unverified (U). Evidence: eleven failed CI jobs (all logs read), the
 sources of just 1.58.0, msys2-runtime 3.6.x, bash 5.3, Git for Windows' launcher, and
@@ -793,3 +794,39 @@ over a list nobody read, unless the script refuses an empty list, as this caller
 to. Section 5's rule already keeps the shared recipes clear of the construct. It now covers
 a project's own scripts that run on that runner, and a list that cannot be empty is refused
 when it is.
+
+## 11. A script that returns 0 and has made nothing, with no process substitution (2026-12-19)
+
+Section 10's outcome, a green over work nobody did, in a script that reads no process
+substitution: a build script is run, returns 0 without a word, and what it builds is not
+there.
+
+- **Where.** https://github.com/packcloser/testbin/actions/runs/50538547020/job/155940877925,
+  a `verify (windows-11-arm)` job, first attempt, on `windows-11-vs2026-arm64`
+  20261213.244.1, Git for Windows 2.56.1.windows.2. `just test` runs the recipe `flac`,
+  a shebang recipe under `set -euo pipefail` that calls `flac/build.sh` and then copies
+  `bin/flac.exe` and `bin/metaflac.exe` out of the directory the script fills. (V, the job
+  log and the `.justfile` at the run's commit, 5605f2a.)
+- **What happened.** 7.6 s after the step starts, and with nothing printed before it, `cp`
+  cannot stat either binary. The recipe stops at the first command that fails, so the
+  script's line before the `cp` returned 0. (V) The second attempt of the same job, on the
+  same commit, passes: its first line of output, the archive that follows the `cp`, comes
+  14.6 s after the step starts. (V,
+  https://github.com/packcloser/testbin/actions/runs/50538547020/job/155946822862.)
+- **The script.** `flac/build.sh`, under `set -euo pipefail`: command substitutions
+  (`here=$(cd … && pwd)`, `getconf` in the sourced `scripts/jobs.sh`), one `zig cc -c`
+  per source file run in the background and each waited for by pid, then two `zig cc -o` in the
+  foreground, the last commands of the script. No `< <(…)` and no `>(…)`. A compiler that
+  fails fails the `wait` and the script; a link that fails is the script's own status. (V,
+  both files at that commit.)
+- **Where it stopped is not known.** Nothing in the log places the return: before the first
+  compiler, among them, or at a link that reported 0 and wrote nothing. Whether the script
+  started at all is not known either. (U)
+- **Whether it is the fault of section 2, or of section 10, is not established.** One job;
+  no rate. (U)
+
+Reading: the empty read of section 10 was held to be the process substitution's, and the
+rule of section 5 was what kept a script clear of it. This script follows that rule and
+still returned 0 over nothing. What protected the job is what protected section 10's
+caller: the next command needed what the script was to make, and failed without it. A
+script on that runner whose result nobody reads back can be green having done nothing.

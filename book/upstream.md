@@ -164,7 +164,8 @@ declined.
 
 **Symptom.** A shebang recipe on the windows-11-arm leg fails with `exit code 4` (or `127`,
 or `2816`) and nothing on stderr: bash itself died. Or nothing dies: a loop reading a
-process substitution gets nothing at its first read, and the script exits 0.
+process substitution gets nothing at its first read, and the script exits 0; once, a script
+with no process substitution returned 0 having made nothing.
 
 **Cause.** Git for Windows' arm64 build pairs a native `git` with an x86-64 MSYS2 userland
 run under Windows' x64 emulation. There, roughly once in a few thousand launches, bash dies
