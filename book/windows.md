@@ -187,6 +187,13 @@ list was captured by a command substitution and read from a here-string
 green over a list nobody read, unless the script refuses an empty one. Whether one cause is
 behind both outcomes is not established.
 
+The same green has been seen once with no process substitution in the script. A build
+script, command substitutions and background compilers waited for by pid, returned 0
+without a word, and neither binary it links was there: the caller's
+`cp` of them is what failed
+(https://github.com/packcloser/testbin/actions/runs/50538547020/job/155940877925; the
+second attempt passed). Where it stopped is not known.
+
 The shared recipes carry dozens of command substitutions, and rewriting them all for one
 emulated runner is not worth what it does to the scripts. So the failure is accepted:
 
