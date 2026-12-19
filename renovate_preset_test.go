@@ -133,3 +133,97 @@ func TestRenovatePresetKnowsOurOwnPackages(t *testing.T) {
 		}
 	}
 }
+
+// silencedFile is the part of a packageRule the test below reads.
+type silencedFile struct {
+	MatchFileNames    []string `json:"matchFileNames"`
+	MatchRepositories []string `json:"matchRepositories"`
+	Enabled           *bool    `json:"enabled"`
+}
+
+// takes reads matchFileNames as Renovate does: a file is taken when one of
+// the plain patterns matches it and none of the negated ones does. Every
+// pattern of the rule is a directory and all below it, the one shape read
+// here.
+func (r silencedFile) takes(t *testing.T, file string) bool {
+	t.Helper()
+
+	taken := false
+
+	for _, pattern := range r.MatchFileNames {
+		glob, negated := strings.CutPrefix(pattern, "!")
+
+		directory, below := strings.CutSuffix(glob, "/**")
+		if !below || strings.ContainsAny(directory, "*?[{") {
+			t.Fatalf("%q is not a directory and all below it", pattern)
+		}
+
+		if !strings.HasPrefix(file, directory+"/") {
+			continue
+		}
+
+		if negated {
+			return false
+		}
+
+		taken = true
+	}
+
+	return taken
+}
+
+// TestRenovatePresetLeavesTheToolsModulesAlone: outside limen the preset
+// silences the files that are limen's byte for byte. The tools modules stand
+// under .limen/ and are the repository's own: silenced with the rest, a tool
+// a project adds there is never proposed, and nothing says so.
+func TestRenovatePresetLeavesTheToolsModulesAlone(t *testing.T) {
+	t.Parallel()
+
+	var preset struct {
+		PackageRules []silencedFile `json:"packageRules"`
+	}
+
+	if err := json.Unmarshal([]byte(limen.CanonicalRenovatePreset), &preset); err != nil {
+		t.Fatal(err)
+	}
+
+	var silenced []silencedFile
+
+	for _, rule := range preset.PackageRules {
+		if rule.Enabled != nil && !*rule.Enabled && len(rule.MatchRepositories) != 0 {
+			silenced = append(silenced, rule)
+		}
+	}
+
+	if len(silenced) != 1 {
+		t.Fatalf("the preset has %d rules that silence files by repository, not one", len(silenced))
+	}
+
+	rule := silenced[0]
+
+	for _, file := range []string{
+		".limen/hermetic.yaml",
+		".limen/renovate.json",
+		".limen/toolsmith/go.mod",
+		".limen/just/tools/go.mod",
+		".github/actions/cache/action.yaml",
+		".github/actions/setup-hermetic/action.yaml",
+	} {
+		if !rule.takes(t, file) {
+			t.Errorf("%s is limen's byte for byte, and Renovate may bump inside it", file)
+		}
+	}
+
+	for _, file := range []string{
+		".limen/tools/go.mod",
+		".limen/tools/go.sum",
+		".limen/tools/nilaway/go.mod",
+		"go.mod",
+		"tools/go.mod",
+		".hermetic/hermetic.yaml",
+	} {
+		if rule.takes(t, file) {
+			t.Errorf("%s is the repository's own, and Renovate is silenced in it", file)
+		}
+	}
+}

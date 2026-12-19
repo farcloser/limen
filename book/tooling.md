@@ -157,8 +157,9 @@ dependency scanners, so limen's tools stay out of the project's graph. The proje
 runtime it generates for say, is the project's call, and limen never reads or rewrites them.
 The nested module keeps the pin
 next to the code, under the same toolchain and GOSUMDB, and Renovate's `gomod` manager finds
-nested `go.mod` files on its own (the shared preset re-enables these modules, which Go lists
-as `// indirect`). The recipes build each tool natively once (`go -C .limen/tools build`, into
+nested `go.mod` files on its own and proposes the module a `tool` directive names, though Go
+lists it as `// indirect`: limen's tools and one the project adds alike, since the shared
+preset leaves `.limen/tools/` out of the content-pinned files it silences. The recipes build each tool natively once (`go -C .limen/tools build`, into
 `.build/tools/`) and run that binary — per platform for the analyzers — because `go tool`
 honours `GOOS`/`GOARCH` and would cross-compile the tool. Nothing puts one on `PATH`: a bare
 `golangci-lint` in a `.justfile`, a script or a workflow runs whatever `PATH` holds — on a
