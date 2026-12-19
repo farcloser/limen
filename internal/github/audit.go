@@ -89,6 +89,7 @@ func knownChecks() map[string]bool {
 		checkDefaultBranch:        true,
 		checkWebCommitSignoff:     true,
 		checkDescription:          true,
+		checkHomepage:             true,
 		checkTopics:               true,
 		checkIssues:               true,
 		checkWiki:                 true,
@@ -158,6 +159,7 @@ type repoSettings struct {
 	SecurityAndAnalysis      *securityAndAnalysis `json:"security_and_analysis"`
 	DefaultBranch            string               `json:"default_branch"`
 	Description              string               `json:"description"`
+	Homepage                 string               `json:"homepage"`
 	SquashMergeCommitTitle   string               `json:"squash_merge_commit_title"`
 	SquashMergeCommitMessage string               `json:"squash_merge_commit_message"`
 	Topics                   []string             `json:"topics"`
@@ -386,7 +388,7 @@ func (a *auditor) auditRepoObject() { //nolint:gocognit // a linear catalog of i
 
 		a.unverifiable(err,
 			checkMergeMethods, checkSquashDefaults, checkDeleteBranchOnMerge, checkAutoMerge,
-			checkUpdateBranch, checkDefaultBranch, checkWebCommitSignoff, checkDescription,
+			checkUpdateBranch, checkDefaultBranch, checkWebCommitSignoff, checkDescription, checkHomepage,
 			checkTopics, checkIssues, checkWiki, checkProjects, checkDiscussions, checkForking,
 			checkSecretScanning, checkPushProtection)
 
@@ -476,19 +478,7 @@ func (a *auditor) auditRepoObject() { //nolint:gocognit // a linear catalog of i
 	})
 
 	// R5 — features & metadata.
-	if strings.TrimSpace(settings.Description) == "" {
-		a.flag(checkDescription, StatusAdvisory, "(empty)", "non-empty",
-			"the repository has no description — write one (content is human work)", nil)
-	} else {
-		a.flag(checkDescription, StatusOK, "", "", "description present", nil)
-	}
-
-	if !settings.Private && len(settings.Topics) == 0 {
-		a.flag(checkTopics, StatusAdvisory, "(none)", "at least one",
-			"public repositories should carry topics for discoverability", nil)
-	} else {
-		a.flag(checkTopics, StatusOK, "", "", "topics present (or repository is private)", nil)
-	}
+	a.auditDeclaration(settings)
 
 	// Issues are the tracker every other rule assumes: SUPPORT.md sends people
 	// there, the org-wide issue forms only render where they are on, and

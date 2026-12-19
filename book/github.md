@@ -25,7 +25,7 @@ Every check yields one of four verdicts:
 |---|---|
 | ok | matches or exceeds the floor |
 | fail | below the floor — `limen github fix` can repair it |
-| advisory | below the floor but **never auto-fixed**: people, credentials and content (collaborators, deploy keys, webhooks, descriptions) are a human's to change |
+| advisory | below the floor but **never auto-fixed**: people, credentials and content (collaborators, deploy keys, webhooks, a description nothing declares) are a human's to change |
 | unverifiable | the API cannot answer under the current token — reported distinctly, and it does **not** count as passing |
 
 The catalog of checks is the tool itself: run `limen github check` and read the findings;
@@ -80,6 +80,7 @@ Every declarable identifier, grouped (a test pins this list to the live check ca
 # legacy-branch-protection: <reason>
 # --- Repository: hygiene & surface ---
 # description: <reason>
+# homepage: <reason>
 # topics: <reason>
 # issues: <reason>
 # wiki: <reason>
@@ -193,6 +194,18 @@ declaring only where the code is on that list.
   lives in the repository, issues are the tracker — so issues themselves must be on, or
   `SUPPORT.md` and the org-wide issue forms point at nothing. An exception either way is
   declared.
+- **A repository is what it declares.** The description, the homepage and the topics GitHub
+  shows are held to the repository's `.repository.yaml`
+  ([the `repository` rule](./mandatory-files.md#the-repository-rule--what-a-repository-says-it-is)),
+  read from the default branch: what is shown follows what was merged, never a branch being
+  edited. A difference fails, and `fix` copies the declaration: it is reviewed text, so
+  copying it changes nothing a human did not write. A homepage the file leaves out is
+  removed. The topics are compared as a set and written as the whole list; a public
+  repository that declares none gets an advisory and keeps the ones it has. A file that is
+  not the shape is compared with nothing, and nothing is written from it: the three checks
+  are advisories naming the line. A repository without the file keeps the older, weaker
+  judgment, an advisory for an empty description and for a public repository without
+  topics, its homepage not looked at.
 - **The agents team has write.** Coding agents contribute through a dedicated account that
   holds write on every repository through the organization's `agents` team
   ([identity and keys](./identity.md#per-repository)). A repository created without the
@@ -498,13 +511,13 @@ the token lacks fails nothing up front: the checks it serves answer `unverifiabl
 | Scope | Permission | `check` | `fix` | What it serves |
 |---|---|---|---|---|
 | repository | Metadata | read | read | the repository object, its rulesets, outside collaborators, the private vulnerability reporting flag; every repository permission grants it |
-| repository | Administration | read | write | Actions permissions and allow-list, vulnerability alerts and automated fixes, code scanning default setup, teams, deploy keys; `fix` writes the repository's settings, its rulesets, the `release` environment and its deployment branch policies, and the agents team's grant |
+| repository | Administration | read | write | Actions permissions and allow-list, vulnerability alerts and automated fixes, code scanning default setup, teams, deploy keys; `fix` writes the repository's settings, its topics, its rulesets, the `release` environment and its deployment branch policies, and the agents team's grant |
 | repository | Actions | read | read | the environments list |
 | repository | Environments | read | read | an environment's secrets |
 | repository | Secrets | read | read | the repository's Actions secrets |
 | repository | Webhooks | read | read | the webhooks |
 | repository | Pages | read | read | the Pages site |
-| repository | Contents | read | write | the workflow files, the default branch's object, the community-health files in the tree; `fix` renames the default branch |
+| repository | Contents | read | write | the workflow files, the repository's declaration, the default branch's object, the community-health files in the tree; `fix` renames the default branch |
 | repository | Issues | read | read | Renovate's open issues, the dashboard |
 | organization | Administration | read | write | the Actions policy, code security configurations, app installations; `fix` writes the organization's settings, its Actions policy and its configurations |
 | organization | Members | read | read | members, teams, a team's members and repositories; the agents team's grant is the repository's Administration write with this |
@@ -671,8 +684,10 @@ two repositories created in one day.
 5. **Run the fixer again.** With the canonical `ci.yaml` on `main`, it now creates
    `limen:main`, and from then on everything is pull requests. Until this run `main` is
    unprotected: do it right after the bootstrap merges.
-6. **Description and topics are the human's.** `gh repo edit` answers 404 to the bot (no
-   admin), and the fixer reports them as advisories. Set them right after the first push.
+6. **Description, homepage and topics come from the bootstrap.** The first pull request
+   carries `.repository.yaml`, and once it has merged the fixer copies it to GitHub. That
+   write takes administration, which the bot does not have (`gh repo edit` answers it 404):
+   the human's run of the fixer, the one of step 5, is the one that sets them.
 
 Then the bot works as everywhere: its own branches, pull requests, the fixer's rulesets in
 force from the first one.

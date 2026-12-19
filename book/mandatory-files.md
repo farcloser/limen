@@ -505,7 +505,8 @@ reads by hand:
   lines are allowed.
 
 The rule fails a file that is not the shape, naming the line. A repository without the
-file is asked nothing.
+file is asked nothing. What GitHub shows is held to the file by the settings audit, which
+copies it there ([GitHub settings](./github.md#what-the-baseline-asserts)).
 
 ## Link checking — `.limen/lychee.toml`
 
