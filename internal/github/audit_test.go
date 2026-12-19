@@ -306,6 +306,7 @@ func isWriteKey(key string) bool {
 func compliantResponses() map[string]stubResponse {
 	return map[string]stubResponse{
 		"GET repos/test/repo":                                 {Body: compliantRepoJSON},
+		"GET repos/test/repo/contents/.repository.yaml":       {NotFound: true},
 		"GET repos/test/repo/vulnerability-alerts":            {Body: ""},
 		"GET repos/test/repo/automated-security-fixes":        {Body: `{"enabled": false}`},
 		"GET repos/test/repo/private-vulnerability-reporting": {Body: `{"enabled": true}`},

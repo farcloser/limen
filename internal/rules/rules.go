@@ -232,6 +232,10 @@ func Check(root string, policy Policy) []Finding {
 		findings = append(findings, f)
 	}
 
+	if f, ok := checkRepository(root); ok {
+		findings = append(findings, f)
+	}
+
 	return findings
 }
 

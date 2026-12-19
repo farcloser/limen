@@ -466,6 +466,51 @@ GitHub's side: `limen github check` verifies the gate and builds the release one
 ([github](./github.md)). `fix` writes nothing here, which refs an environment admits is the
 project's to name, and reports the finding as an advisory.
 
+### The `repository` rule — what a repository says it is
+
+A repository's description, homepage and topics live in GitHub's settings, where no pull
+request reaches them: the change that makes a description false (a tool replaced, a feature
+dropped) cannot correct it, and it stays false until someone remembers. A repository
+declares them instead, in `.repository.yaml` at its root, **optional and the project's own**,
+so the same diff changes both:
+
+```yaml
+# What this repository is, as GitHub shows it.
+description: "Multicast DNS and DNS-based service discovery for Go: a responder and a browser"
+homepage: "https://example.org/"
+topics:
+  - dns-sd
+  - go
+  - mdns
+```
+
+The file is YAML, which the `yaml` lane formats, held to one shape, which `limen check`
+reads by hand:
+
+- The three keys once each, in that order, and no other. `homepage` is left out when there
+  is none; `topics` is never left out, and a repository with none writes `topics: []`.
+- A value is one **double-quoted** scalar on one line, in which `\"` and `\\` are the only
+  escapes. Never a plain one: a plain scalar ends at the first `: ` or ` #`, which a
+  description is free to contain, and YAML refuses the line or silently reads half of it.
+- The text is what GitHub shows, as written: no space but the plain one, none at either
+  end, and no control or format character, a direction override being one, which makes
+  reviewed text read as something else than what is committed. The two zero-width joiners
+  pass between two characters of a description: an emoji sequence and Persian spelling are
+  written with them. A description is GitHub's length at most. A homepage is an `https://`
+  URL, and holds no joiner.
+- Topics are a block list, two spaces, **sorted** and each once, so the list has one form
+  and a diff shows the topic that moved. Each is what GitHub takes: lowercase letters,
+  digits and hyphens, fifty characters, twenty topics. They are read as written, which is
+  why limen reads the file itself: to a YAML library the topic `123` is a number and `true`
+  a boolean.
+- A line that starts with `#` is a comment, anywhere but among the topics: the `yaml` lane
+  indents a comment that stands in a list, and an indented one is not a comment here. Blank
+  lines are allowed.
+
+The rule fails a file that is not the shape, naming the line. A repository without the
+file is asked nothing. What GitHub shows is held to the file by the settings audit, which
+copies it there ([GitHub settings](./github.md#what-the-baseline-asserts)).
+
 ## Link checking — `.limen/lychee.toml`
 
 Links die silently. `just do security links` checks every link in the repository with
