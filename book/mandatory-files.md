@@ -335,7 +335,10 @@ the reusable workflows live, and `farcloser/limen/.github/workflows/limen-<name>
 # vX.Y.Z` everywhere else, the commit of a limen release with the version Renovate reads.
 `limen fix` seeds a caller at its own release's commit and resets a drifted body around the
 reference the file carries; Renovate moves the reference, grouped with the limen pin, so the
-recipes a repository runs and the lanes it calls change in one pull request. The reason is
+recipes a repository runs and the lanes it calls change in one pull request, both read from
+limen's tags and fifteen minutes after the tag, when the release's assets are published: a
+pin read from the releases while the reference follows the tags comes apart from it in a run
+that falls between a tag and its release. The reason is
 the fix-up on a Renovate branch: the run's own token may not write a file under
 `.github/workflows/`, and with the steps in limen it has to only when a caller's own lines
 change. A caller is held to its code lines, comments aside, so a comment edited in limen

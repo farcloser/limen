@@ -3,6 +3,7 @@ package limen_test
 import (
 	"encoding/json"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -234,5 +235,129 @@ func TestRenovatePresetLeavesTheToolsModulesAlone(t *testing.T) {
 		if rule.takes(t, file) {
 			t.Errorf("%s is the repository's own, and Renovate is silenced in it", file)
 		}
+	}
+}
+
+// limenRule is the part of a packageRule the test below reads.
+type limenRule struct {
+	MatchDepNames     []string `json:"matchDepNames"`
+	MatchManagers     []string `json:"matchManagers"`
+	MatchDatasources  []string `json:"matchDatasources"`
+	MatchFileNames    []string `json:"matchFileNames"`
+	MinimumReleaseAge string   `json:"minimumReleaseAge"`
+	GroupName         string   `json:"groupName"`
+	Enabled           *bool    `json:"enabled"`
+}
+
+// pinManager is the part of a custom manager the test below reads.
+type pinManager struct {
+	MatchStrings []string `json:"matchStrings"`
+	Datasource   string   `json:"datasourceTemplate"`
+}
+
+// names reports whether the rule is one for limen alone, by its name.
+func (r limenRule) names() bool {
+	return len(r.MatchDepNames) == 1 && r.MatchDepNames[0] == "farcloser/limen"
+}
+
+// TestRenovatePresetMovesLimenFromOneList: a repository carries limen as a
+// hermetic pin and as its callers' `uses:` reference, and the two are
+// proposed in one pull request. The reference follows limen's tags; a pin
+// read against its releases as well comes apart from it in a run that falls
+// between a tag and its release. So the pin is read against the tags alone,
+// and the group waits, from the tag, for the release's assets.
+func TestRenovatePresetMovesLimenFromOneList(t *testing.T) {
+	t.Parallel()
+
+	var preset struct {
+		CustomManagers []pinManager `json:"customManagers"`
+		PackageRules   []limenRule  `json:"packageRules"`
+	}
+
+	if err := json.Unmarshal([]byte(limen.CanonicalRenovatePreset), &preset); err != nil {
+		t.Fatal(err)
+	}
+
+	// The lists the pin's line is read against: one manager each.
+	pinLists := map[string]int{}
+
+	for _, manager := range preset.CustomManagers {
+		if len(manager.MatchStrings) != 1 || !strings.Contains(manager.MatchStrings[0], ")@(?<currentValue>") {
+			continue
+		}
+
+		pinLists[manager.Datasource]++
+	}
+
+	if len(pinLists) != 2 || pinLists["github-releases"] != 1 || pinLists["github-tags"] != 1 {
+		t.Fatalf("a hermetic pin is read against %v, not once against the releases and once against the tags", pinLists)
+	}
+
+	var (
+		atOnce   = -1
+		group    = -1
+		releases = -1
+	)
+
+	for index, rule := range preset.PackageRules {
+		switch {
+		case rule.MinimumReleaseAge == "0 days" && len(rule.MatchDepNames) == 1 &&
+			strings.Contains(rule.MatchDepNames[0], "forkcloser|"):
+			atOnce = index
+		case rule.names() && rule.GroupName == "limen":
+			group = index
+		case rule.names() && rule.Enabled != nil && !*rule.Enabled:
+			releases = index
+		case rule.names():
+			t.Errorf("rule %d names limen and is neither its group nor the one that turns a list off", index)
+		}
+	}
+
+	if atOnce < 0 || group < 0 || releases < 0 {
+		t.Fatalf("the preset lacks a rule: own releases at once %d, the limen group %d, limen's releases off %d",
+			atOnce, group, releases)
+	}
+
+	off := preset.PackageRules[releases]
+	if len(off.MatchManagers) != 1 || off.MatchManagers[0] != "custom.regex" ||
+		len(off.MatchDatasources) != 1 || off.MatchDatasources[0] != "github-releases" ||
+		len(off.MatchFileNames) != 0 {
+		t.Errorf(
+			"the rule that is off for limen takes managers %v, lists %v and files %v, not the pin read against the releases, wherever it is",
+			off.MatchManagers,
+			off.MatchDatasources,
+			off.MatchFileNames,
+		)
+	}
+
+	together := preset.PackageRules[group]
+	if len(together.MatchManagers) != 0 || len(together.MatchDatasources) != 0 || len(together.MatchFileNames) != 0 {
+		t.Errorf("the limen group takes managers %v, lists %v and files %v, not the pin and the callers alike",
+			together.MatchManagers, together.MatchDatasources, together.MatchFileNames)
+	}
+
+	// Rules merge in order and the last match wins: before the own-releases
+	// rule, the group's wait is that rule's none.
+	if group < atOnce {
+		t.Errorf(
+			"the limen group is rule %d, before the own-releases rule %d, whose release age replaces its own",
+			group,
+			atOnce,
+		)
+	}
+
+	wait, found := strings.CutSuffix(together.MinimumReleaseAge, " minutes")
+
+	minutes, err := strconv.Atoi(wait)
+	if !found || err != nil {
+		t.Fatalf("the limen group waits %q, not a number of minutes", together.MinimumReleaseAge)
+	}
+
+	// A release's assets are published a couple of minutes after its tag.
+	if minutes < 10 || minutes > 60 {
+		t.Errorf(
+			"the limen group waits %d minutes from the tag: under ten the assets may not be there, over an hour a fix waits for nothing",
+			minutes,
+		)
 	}
 }
