@@ -33,6 +33,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -108,6 +109,47 @@ func Load(root string) (Declaration, bool, error) {
 	}
 
 	return declaration, true, nil
+}
+
+// Format writes a declaration as the file, in its one shape. It refuses what
+// Parse refuses, and a value holding a line break, which would write a file
+// that says something else: what it returns always reads back as the
+// declaration it was given.
+func Format(declaration Declaration) ([]byte, error) {
+	values := append([]string{declaration.Description, declaration.Homepage}, declaration.Topics...)
+	if slices.ContainsFunc(values, func(value string) bool { return strings.Contains(value, "\n") }) {
+		return nil, fmt.Errorf("%w: a value holds a line break", ErrValue)
+	}
+
+	var out strings.Builder
+
+	out.WriteString(keyDescription + ": " + quote(declaration.Description) + "\n")
+
+	if declaration.Homepage != "" {
+		out.WriteString(keyHomepage + ": " + quote(declaration.Homepage) + "\n")
+	}
+
+	if len(declaration.Topics) == 0 {
+		out.WriteString(keyTopics + ": " + noTopics + "\n")
+	} else {
+		out.WriteString(keyTopics + ":\n")
+
+		for _, topic := range declaration.Topics {
+			out.WriteString(topicItem + topic + "\n")
+		}
+	}
+
+	data := []byte(out.String())
+	if _, err := Parse(data); err != nil {
+		return nil, err
+	}
+
+	return data, nil
+}
+
+// quote writes text as the double-quoted scalar unquote reads.
+func quote(text string) string {
+	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(text) + `"`
 }
 
 // parser walks the file's lines, one key after the other.

@@ -9,6 +9,7 @@ import (
 
 	"github.com/farcloser/limen"
 	"github.com/farcloser/limen/internal/license"
+	"github.com/farcloser/limen/internal/repository"
 	"github.com/farcloser/limen/internal/rules"
 )
 
@@ -50,7 +51,8 @@ func TestFixRegeneratesOwnChecksumsUnderHermeticConfig(t *testing.T) {
 func bootstrapOpts() rules.FixOptions {
 	return rules.FixOptions{
 		Policy: rules.DefaultPolicy(), License: license.Closed, Holder: "Farcloser", Year: 2026,
-		ToolPins: limenToolPins(),
+		ToolPins:    limenToolPins(),
+		Declaration: repository.Declaration{Description: "A thing", Topics: []string{"thing"}},
 	}
 }
 

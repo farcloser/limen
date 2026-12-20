@@ -99,6 +99,7 @@ func compliantRepo(t *testing.T) string {
 
 	files := map[string]string{
 		"README.md":                     "# Thing",
+		".repository.yaml":              "description: \"A thing\"\ntopics: []\n",
 		"LICENSE":                       "Permission is hereby granted, free of charge.\nTHE SOFTWARE IS PROVIDED \"AS IS\".",
 		".editorconfig":                 rules.CanonicalEditorconfig,
 		".gitignore":                    limen.CanonicalGitignore,
@@ -196,13 +197,17 @@ func TestRunFixAndBootstrap(t *testing.T) {
 	}{
 		{"fix compliant", []string{"fix", good}, 0},
 		{"fix too many paths", []string{"fix", good, empty}, 2},
-		{"bootstrap no path", []string{"bootstrap"}, 2},
-		{"bootstrap two paths", []string{"bootstrap", good, empty}, 2},
-		{"bootstrap non-empty", []string{"bootstrap", good}, 2},
-		{"bootstrap bad license", []string{"bootstrap", "-license", "WTFPL", empty}, 2},
+		{"bootstrap no path", []string{"bootstrap", "-description", "A thing"}, 2},
+		{"bootstrap two paths", []string{"bootstrap", "-description", "A thing", good, empty}, 2},
+		{"bootstrap non-empty", []string{"bootstrap", "-description", "A thing", good}, 2},
+		{"bootstrap bad license", []string{"bootstrap", "-description", "A thing", "-license", "WTFPL", empty}, 2},
 		// BSD-3-Clause is acceptance-only: the check recognizes it on inherited
 		// forks, but a new repository does not get to choose it.
-		{"bootstrap acceptance-only license", []string{"bootstrap", "-license", "BSD-3-Clause", empty}, 2},
+		{
+			"bootstrap acceptance-only license",
+			[]string{"bootstrap", "-description", "A thing", "-license", "BSD-3-Clause", empty},
+			2,
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -210,6 +215,48 @@ func TestRunFixAndBootstrap(t *testing.T) {
 
 			if got := run(tc.args, io.Discard, io.Discard); got != tc.want {
 				t.Errorf("run(%v) = %d, want %d", tc.args, got, tc.want)
+			}
+		})
+	}
+}
+
+// TestBootstrapNeedsADeclaration: bootstrap is told what the repository is, or
+// writes nothing. A repository without .repository.yaml fails the check, and
+// what it is cannot be made up.
+func TestBootstrapNeedsADeclaration(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name string
+		args []string
+		says string
+	}{
+		{"no description", nil, "bootstrap needs -description"},
+		{"an empty description", []string{"-description", ""}, "bootstrap needs -description"},
+		{"a topic GitHub refuses", []string{"-description", "A thing", "-topics", "go,Thing"}, `"Thing"`},
+		{"a homepage that is no https URL", []string{"-description", "A thing", "-homepage", "example.org"}, "https"},
+		{"a description past the bound", []string{"-description", strings.Repeat("a", 351)}, "350"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+
+			var stderr strings.Builder
+
+			args := append(append([]string{"bootstrap"}, tc.args...), dir)
+			if code := run(args, io.Discard, &stderr); code != 2 {
+				t.Errorf("run(%v) = %d, want 2", args, code)
+			}
+
+			if !strings.Contains(stderr.String(), tc.says) {
+				t.Errorf("said %q, want it to say %q", stderr.String(), tc.says)
+			}
+
+			if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+				t.Errorf("a refused bootstrap wrote %v (%v)", entries, err)
 			}
 		})
 	}
@@ -258,13 +305,25 @@ func TestBootstrapProducesCompliantRepo(t *testing.T) { // Serial by design: t.S
 
 	dir := toolsSeededDir(t)
 
+	// The topics as somebody types them: in any order, one twice.
+	args := []string{
+		"bootstrap", "-description", `A "thing"`, "-homepage", "https://example.org/thing",
+		"-topics", "thing, go,thing", "-force", dir,
+	}
+
 	var stderr strings.Builder
-	if code := run([]string{"bootstrap", "-force", dir}, io.Discard, &stderr); code != 0 {
+	if code := run(args, io.Discard, &stderr); code != 0 {
 		t.Fatalf("bootstrap returned %d: %s", code, stderr.String())
 	}
 
 	if code := run([]string{"check", dir}, io.Discard, io.Discard); code != 0 {
 		t.Errorf("check on a bootstrapped repo = %d, want 0", code)
+	}
+
+	const declared = `description: "A \"thing\""` + "\nhomepage: \"https://example.org/thing\"\ntopics:\n  - go\n  - thing\n"
+
+	if data, err := os.ReadFile(filepath.Join(dir, ".repository.yaml")); err != nil || string(data) != declared {
+		t.Errorf("bootstrap declared %q (%v), want %q", data, err, declared)
 	}
 
 	raw, err := os.ReadFile(filepath.Join(stubs, "log"))
@@ -319,7 +378,7 @@ func TestBootstrapKnowsItsRepository(t *testing.T) { // Serial by design: t.Sete
 
 	var out, errOut strings.Builder
 
-	code := run([]string{"bootstrap", "-force", dir}, &out, &errOut)
+	code := run([]string{"bootstrap", "-description", "A thing", "-force", dir}, &out, &errOut)
 	said := out.String() + errOut.String()
 
 	if strings.Contains(said, "repository unknown") {
@@ -401,7 +460,7 @@ func TestReleaseStampPinsOnlyExactReleases(t *testing.T) { // Serial by design: 
 
 		var stdout, stderr strings.Builder
 
-		code := cli.Run(tc.stamp, []string{"bootstrap", "-force", dir}, &stdout, &stderr)
+		code := cli.Run(tc.stamp, []string{"bootstrap", "-description", "A thing", "-force", dir}, &stdout, &stderr)
 		if code != 0 {
 			t.Fatalf("stamp %q: bootstrap returned %d:\n%s%s", tc.stamp, code, stdout.String(), stderr.String())
 		}

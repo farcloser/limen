@@ -14,6 +14,7 @@ can clear, and the first rule `limen` enforces.
 | `AGENTS.md` | Present, and **content-pinned**: the [working agreement](#canonical-agentsmd) for a coding agent, identical everywhere. |
 | `CLAUDE.md` | Present. Seeded as the one-line `@AGENTS.md` import when absent; an existing one is the project's own. |
 | `README` | Present, as `README.md`. |
+| `.repository.yaml` | Present, and of [the declaration's shape](#the-repository-rule--what-a-repository-says-it-is): the description, homepage and topics GitHub shows. What it says is the project's own. |
 | `.justfile` | Present, carrying the shared-baseline import; the rest is the project's own. The [`.limen/` modules](#justfile) it mounts are canonical. |
 | `.limen/lychee.toml` | Present and canonical: the shared [link-checker configuration](#link-checking--limenlycheetoml). |
 | `.github/` workflows | The [CI surface](#ci-workflows--github): content-pinned limen pieces, plus seeded-once workflows and Renovate config. |
@@ -34,7 +35,10 @@ all of them, and `limen fix` brings an existing one up to the baseline — writi
 missing, resetting the content-pinned files, and merging the baseline into the subset files
 (`.gitignore`'s patterns, `.hermetic/hermetic.yaml`, the root `.justfile`'s import line) without
 discarding a repo's own additions. What it cannot fix safely — a disallowed `LICENSE`, a
-manifest it cannot parse — is reported for a human to resolve.
+manifest it cannot parse — is reported for a human to resolve, and so is what it cannot
+know: a missing `LICENSE` and a missing `.repository.yaml` are never made up. `bootstrap`
+is told both, the license by `-license` and what the repository is by `-description`
+(`-homepage`, `-topics`), and refuses to start without a description.
 
 ### Onboarding an existing repository
 
@@ -471,8 +475,8 @@ project's to name, and reports the finding as an advisory.
 A repository's description, homepage and topics live in GitHub's settings, where no pull
 request reaches them: the change that makes a description false (a tool replaced, a feature
 dropped) cannot correct it, and it stays false until someone remembers. A repository
-declares them instead, in `.repository.yaml` at its root, **optional and the project's own**,
-so the same diff changes both:
+declares them instead, in `.repository.yaml` at its root, **mandatory and the project's
+own**, so the same diff changes both:
 
 ```yaml
 # What this repository is, as GitHub shows it.
@@ -507,9 +511,14 @@ reads by hand:
   indents a comment that stands in a list, and an indented one is not a comment here. Blank
   lines are allowed.
 
-The rule fails a file that is not the shape, naming the line. A repository without the
-file is asked nothing. What GitHub shows is held to the file by the settings audit, which
-copies it there ([GitHub settings](./github.md#what-the-baseline-asserts)).
+The rule fails a repository without the file, and a file that is not the shape, naming the
+line. `fix` writes neither: what a repository is cannot be derived from its tree, and a
+description made up to pass the rule is the false one the file exists to prevent. It
+reports the finding as an advisory, and never rewrites a file somebody wrote. `bootstrap`
+writes the file from what it is told (`-description`, and `-homepage` and `-topics a,b`
+when there are any), in the shape above, topics sorted. What GitHub shows is held to the
+file by the settings audit, which copies it there
+([GitHub settings](./github.md#what-the-baseline-asserts)).
 
 ## Link checking — `.limen/lychee.toml`
 

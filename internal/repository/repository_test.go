@@ -117,6 +117,120 @@ func TestParseTakesTheShape(t *testing.T) {
 				!slices.Equal(got.Topics, testCase.want.Topics) || got.Topics == nil {
 				t.Errorf("read %+v, not %+v", got, testCase.want)
 			}
+
+			// What was read is written back as a file that reads the same.
+			written, err := repository.Format(got)
+			if err != nil {
+				t.Fatalf("not written back: %v", err)
+			}
+
+			again, err := repository.Parse(written)
+			if err != nil {
+				t.Fatalf("what was written is refused: %v\n%s", err, written)
+			}
+
+			if again.Description != got.Description || again.Homepage != got.Homepage ||
+				!slices.Equal(again.Topics, got.Topics) {
+				t.Errorf("written back as %+v, not %+v:\n%s", again, got, written)
+			}
+		})
+	}
+}
+
+func TestFormatWritesTheShape(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name string
+		give repository.Declaration
+		want string
+	}{
+		{
+			name: "every key",
+			give: repository.Declaration{
+				Description: `A "quoted" thing, a \ too`,
+				Homepage:    "https://example.org/thing",
+				Topics:      []string{"go", "thing"},
+			},
+			want: `description: "A \"quoted\" thing, a \\ too"` + "\n" +
+				"homepage: \"https://example.org/thing\"\ntopics:\n  - go\n  - thing\n",
+		},
+		{
+			name: "no homepage, no topic",
+			give: repository.Declaration{Description: "A thing"},
+			want: "description: \"A thing\"\ntopics: []\n",
+		},
+	}
+
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := repository.Format(testCase.give)
+			if err != nil {
+				t.Fatalf("refused: %v", err)
+			}
+
+			if string(got) != testCase.want {
+				t.Errorf("wrote:\n%s\nnot:\n%s", got, testCase.want)
+			}
+		})
+	}
+}
+
+func TestFormatRefuses(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name string
+		give repository.Declaration
+		says string
+	}{
+		{"no description", repository.Declaration{}, "description"},
+		{
+			"topics out of order",
+			repository.Declaration{Description: "A thing", Topics: []string{"thing", "go"}},
+			"sorted",
+		},
+		{
+			"a topic GitHub refuses",
+			repository.Declaration{Description: "A thing", Topics: []string{"Thing"}},
+			`"Thing"`,
+		},
+		{
+			"a homepage that is no https URL",
+			repository.Declaration{Description: "A thing", Homepage: "example.org"},
+			"not an https URL",
+		},
+		{
+			// Written as it stands, it would be a file declaring two topics.
+			"a topic holding a line break",
+			repository.Declaration{Description: "A thing", Topics: []string{"go\n  - thing"}},
+			"line break",
+		},
+		{
+			"a description holding a line break",
+			repository.Declaration{Description: "A thing\ntopics: []"},
+			"line break",
+		},
+	}
+
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := repository.Format(testCase.give)
+			if err == nil || got != nil {
+				t.Fatalf("wrote:\n%s", got)
+			}
+
+			if !errors.Is(err, repository.ErrSyntax) && !errors.Is(err, repository.ErrValue) {
+				t.Errorf("an error that is neither of the package's: %v", err)
+			}
+
+			if !strings.Contains(err.Error(), testCase.says) {
+				t.Errorf("says %q, not %q", err, testCase.says)
+			}
 		})
 	}
 }
