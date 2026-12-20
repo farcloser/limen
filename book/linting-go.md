@@ -97,8 +97,10 @@ its carve-outs are a human's to move. The driver itself needs no rule: it arrive
 pin, in the same archive, verified by the same checksum and signature, and the aqua registry
 entry for limen lists both binaries.
 
-**Why a driver of our own, and why it ships with limen.** limen is zero-dependency and has no
-YAML parser, and a module of its own keeps the parser out of limen's `go.mod`; the driver owns
+**Why a driver of our own, and why it ships with limen.** limen has zero external
+dependencies (its `go.mod` requires our own modules, the Go project's `golang.org/x` where one
+of them needs it, and nothing else) and so no YAML parser, and a module of its own keeps the
+parser out of limen's `go.mod`; the driver owns
 configuration only, never execution — each analyzer keeps its own module, built by `_go-tool`,
 and the just recipes stay the one orchestrator — and it does not import golangci-lint's
 packages, whose API stability upstream does not state; it reads the binary's build information

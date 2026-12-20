@@ -5,11 +5,12 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path/filepath"
+
+	"go.farcloser.world/filesystem"
 )
 
-// filePermissions is the mode of the file written: readable by all, as a
-// tracked file is.
+// filePermissions is the mode asked for the file written, before the umask:
+// readable by all, as a tracked file is.
 const filePermissions = 0o644
 
 // Load reads the allowed-signers file at path. A file that is not there is
@@ -32,33 +33,11 @@ func Load(path string) (List, error) {
 	return list, nil
 }
 
-// Save writes the list to path whole: beside the file, then renamed into its
-// place, so a reader finds the old file or the new one.
+// Save writes the list to path whole: a reader finds the old file or the new
+// one, never part of either.
 func Save(path string, list List) error {
-	staged, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*")
-	if err != nil {
-		return fmt.Errorf("writing %s: %w", path, err)
-	}
-
-	name := staged.Name()
-
-	_, err = staged.WriteString(list.String())
-	if closeErr := staged.Close(); err == nil {
-		err = closeErr
-	}
-
-	if err == nil {
-		// #nosec G302 -- public keys in a tracked file: readable by all, by design.
-		err = os.Chmod(name, filePermissions)
-	}
-
-	if err == nil {
-		err = os.Rename(name, path)
-	}
-
-	if err != nil {
-		_ = os.Remove(name)
-
+	// #nosec G306 -- public keys in a tracked file: readable by all, by design.
+	if err := filesystem.WriteFile(path, []byte(list.String()), filePermissions); err != nil {
 		return fmt.Errorf("writing %s: %w", path, err)
 	}
 

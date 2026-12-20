@@ -54,7 +54,7 @@ func stripInlineComment(line string) string {
 // exceptions; a malformed one is an error. The format is a deliberately tiny
 // YAML subset — `check: reason`
 // entries, comments (full-line and inline) and blank lines — parsed by hand so
-// limen keeps zero dependencies.
+// limen keeps zero external dependencies.
 func LoadOverrides(dir string) (map[string]string, error) {
 	path := filepath.Join(dir, filepath.FromSlash(OverridePath))
 
