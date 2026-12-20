@@ -54,6 +54,7 @@ type Outcome struct {
 // FixOptions parameterizes remediation. Policy is the same policy Check uses.
 // License, Holder, and Year are consulted only when a LICENSE must be created —
 // i.e. by bootstrap; fix leaves License empty and so never writes a LICENSE.
+// Declaration is bootstrap's as well.
 type FixOptions struct {
 	License license.ID // empty for fix; bootstrap's chosen license
 	Holder  string     // copyright holder for a generated LICENSE
@@ -81,6 +82,9 @@ type FixOptions struct {
 	// ToolPins); a missing tool directive is seeded at them. Zero for a
 	// development build, which then refuses to seed one.
 	ToolPins ToolPins
+	// Declaration is what bootstrap was told the repository is, written as
+	// its .repository.yaml. Zero for fix, which never writes one.
+	Declaration Declaration
 }
 
 // Fix remediates the repository rooted at root and returns one outcome per rule
@@ -114,6 +118,7 @@ func Fix(ctx context.Context, root string, opts FixOptions) []Outcome {
 	add(remediateSecrets(root))
 
 	add(remediateShellcheck(root))
+	add(remediateRepository(root, opts.Declaration))
 
 	if o, ok := remediateYamlfmt(root); ok {
 		add(o)

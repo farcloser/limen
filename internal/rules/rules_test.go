@@ -60,6 +60,7 @@ func writeRepo(t *testing.T, files map[string]string) string {
 func compliantFiles() map[string]string {
 	files := map[string]string{
 		"README.md":                     "# Thing",
+		".repository.yaml":              "description: \"A thing\"\ntopics: []\n",
 		"LICENSE":                       mitText,
 		".editorconfig":                 rules.CanonicalEditorconfig,
 		".gitignore":                    "*.log\n" + requiredGitignore, // the project's own, plus the required patterns
@@ -1130,6 +1131,7 @@ func TestYamlfmtConditional(t *testing.T) {
 		".github/workflows/security.yaml",
 		".github/workflows/caches.yaml",
 		".github/release.yml",
+		".repository.yaml",
 	} {
 		delete(noYAML, y) // remove every *.yaml/*.yml in the set
 	}

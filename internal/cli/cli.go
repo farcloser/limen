@@ -15,11 +15,13 @@ import (
 	"os/signal"
 	"regexp"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/farcloser/limen/internal/github"
 	"github.com/farcloser/limen/internal/license"
+	"github.com/farcloser/limen/internal/repository"
 	"github.com/farcloser/limen/internal/rules"
 	"github.com/farcloser/limen/internal/toolpins"
 )
@@ -321,15 +323,17 @@ func repositoryOf(ctx context.Context, root string) string {
 
 // bootstrapOptions is a parsed and validated `limen bootstrap` command line.
 type bootstrapOptions struct {
-	root      string
-	licenseID license.ID
-	holder    string
-	asJSON    bool
+	root        string
+	licenseID   license.ID
+	holder      string
+	declaration repository.Declaration
+	asJSON      bool
 }
 
 // parseBootstrapOptions parses the bootstrap flags and validates what can be
 // validated before anything is written: one path, a license limen can
-// generate, and a target that is empty unless -force says otherwise. ok is
+// generate, a description and topics GitHub takes, and a target that is empty
+// unless -force says otherwise. ok is
 // false when the command must stop with a usage error, already printed.
 func parseBootstrapOptions(args []string, stderr io.Writer) (bootstrapOptions, bool) {
 	flagSet := flag.NewFlagSet(cmdBootstrap, flag.ContinueOnError)
@@ -338,11 +342,14 @@ func parseBootstrapOptions(args []string, stderr io.Writer) (bootstrapOptions, b
 	force := flagSet.Bool("force", false, "proceed even if the target directory is not empty")
 	licenseID := flagSet.String("license", string(license.Closed), "license for the new repository")
 	holder := flagSet.String("holder", "Farcloser", "copyright holder for a generated LICENSE")
+	description := flagSet.String("description", "", "what the repository is, in one line (required)")
+	homepage := flagSet.String("homepage", "", "the repository's homepage, an https URL")
+	topics := flagSet.String("topics", "", "the repository's topics, comma-separated")
 
 	flagSet.Usage = func() {
 		_, _ = fmt.Fprintln(
 			stderr,
-			"Usage: limen bootstrap [-license id] [-holder name] [-force] [-json] <path>",
+			"Usage: limen bootstrap -description text [-homepage url] [-topics a,b] [-license id] [-holder name] [-force] [-json] <path>",
 		)
 
 		flagSet.PrintDefaults()
@@ -362,6 +369,23 @@ func parseBootstrapOptions(args []string, stderr io.Writer) (bootstrapOptions, b
 		licenseID: license.ID(*licenseID),
 		holder:    *holder,
 		asJSON:    *asJSON,
+		declaration: repository.Declaration{
+			Description: *description,
+			Homepage:    *homepage,
+			Topics:      topicList(*topics),
+		},
+	}
+
+	if *description == "" {
+		_, _ = fmt.Fprintln(stderr, "limen: bootstrap needs -description: what the repository is, in one line")
+
+		return bootstrapOptions{}, false
+	}
+
+	if _, err := repository.Format(opts.declaration); err != nil {
+		_, _ = fmt.Fprintf(stderr, errFormat, err)
+
+		return bootstrapOptions{}, false
 	}
 
 	if !license.CanGenerate(opts.licenseID) {
@@ -377,6 +401,22 @@ func parseBootstrapOptions(args []string, stderr io.Writer) (bootstrapOptions, b
 	}
 
 	return opts, true
+}
+
+// topicList is the -topics value as the declaration carries topics: sorted,
+// each once. The order they were typed in says nothing.
+func topicList(value string) []string {
+	var topics []string
+
+	for topic := range strings.SplitSeq(value, ",") {
+		if topic = strings.TrimSpace(topic); topic != "" {
+			topics = append(topics, topic)
+		}
+	}
+
+	slices.Sort(topics)
+
+	return slices.Compact(topics)
 }
 
 func runBootstrap(ctx context.Context, version string, args []string, stdout, stderr io.Writer) int {
@@ -410,6 +450,7 @@ func runBootstrap(ctx context.Context, version string, args []string, stdout, st
 		Policy:      policyFor(ctx, root),
 		License:     opts.licenseID,
 		Holder:      opts.holder,
+		Declaration: opts.declaration,
 		Year:        time.Now().Year(),
 		SelfVersion: releaseVersion(version), SelfRevision: releaseRevision(version),
 		ToolPins: releaseToolPins(),
@@ -617,6 +658,9 @@ Usage:
   limen help                              Show this help
 
 bootstrap flags:
+  -description s  What the repository is, in one line: its .repository.yaml (required)
+  -homepage url   The repository's homepage, an https URL
+  -topics a,b     The repository's topics, comma-separated
   -license id     License for the new repo (default "Closed-source")
   -holder name    Copyright holder for a generated LICENSE (default "Farcloser")
   -force          Proceed even if the target directory is not empty

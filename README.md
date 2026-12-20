@@ -64,7 +64,8 @@ brew install farcloser/brews/limen    # or run the limen-install script directly
 limen check [path]            # check the repo at path (default ".")
 limen check -json [path]      # machine-readable findings
 limen fix [path]              # remediate an existing repo (create/overwrite/merge)
-limen bootstrap <path>        # new compliant repo (git init, write everything, install tooling)
+limen bootstrap -description <text> <path>
+                              # new compliant repo (git init, write everything, install tooling)
 limen github check            # audit the repo's GitHub settings against the baseline (via gh)
 limen github fix              # repair the fixable settings, plan-then-apply
 ```
@@ -76,7 +77,8 @@ manifest or the file is missing. `bootstrap` is `fix` on an empty directory, and
 installing the pinned tooling (`hermetic policy allow` + `hermetic update-checksum --prune` +
 `hermetic install -l`).
 Add `-json` to any of them. `bootstrap` writes a `Closed-source`
-`LICENSE` by default (`-license <id>`, `-holder <name>`).
+`LICENSE` by default (`-license <id>`, `-holder <name>`), and the repository's
+`.repository.yaml` from `-description`, which it requires, `-homepage` and `-topics a,b`.
 
 Exit codes: `0` success (all passed / all resolved) · `1` a rule failed or needs manual
 attention · `2` usage error.

@@ -203,9 +203,11 @@ declaring only where the code is on that list.
   removed. The topics are compared as a set and written as the whole list; a public
   repository that declares none gets an advisory and keeps the ones it has. A file that is
   not the shape is compared with nothing, and nothing is written from it: the three checks
-  are advisories naming the line. A repository without the file keeps the older, weaker
-  judgment, an advisory for an empty description and for a public repository without
-  topics, its homepage not looked at.
+  are advisories naming the line. A repository without the file gets, here, the older,
+  weaker judgment, an advisory for an empty description and for a public repository without
+  topics, its homepage not looked at: the missing file is the `repository` rule's failure,
+  in the repository's own CI, and a repository being created has none yet when the fixer
+  first runs.
 - **The agents team has write.** Coding agents contribute through a dedicated account that
   holds write on every repository through the organization's `agents` team
   ([identity and keys](./identity.md#per-repository)). A repository created without the
@@ -684,8 +686,10 @@ two repositories created in one day.
 5. **Run the fixer again.** With the canonical `ci.yaml` on `main`, it now creates
    `limen:main`, and from then on everything is pull requests. Until this run `main` is
    unprotected: do it right after the bootstrap merges.
-6. **Description, homepage and topics come from the bootstrap.** The first pull request
-   carries `.repository.yaml`, and once it has merged the fixer copies it to GitHub. That
+6. **Description, homepage and topics come from the bootstrap.** `limen bootstrap` is
+   given them (`-description`, which it requires, `-homepage`, `-topics`) and writes
+   `.repository.yaml`, which the first pull request carries; once it has merged the fixer
+   copies it to GitHub. That
    write takes administration, which the bot does not have (`gh repo edit` answers it 404):
    the human's run of the fixer, the one of step 5, is the one that sets them.
 
