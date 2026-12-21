@@ -11,17 +11,12 @@ it alone is captured from the ambient PATH. A rustup-managed cargo in `~/.cargo/
 exactly the machine tool the hermetic PATH exists to hide, and, unlike brew, it has a pin
 story. The toolchain is pinned in two halves:
 
-- **rustup itself through the toolset.** `rust-lang/rustup` is an `http` package from the
-  project's own static host, checksum-verified against the `.sha256` published next to each
-  installer: the sourcing ladder's rung 2 without the signature, since rustup publishes none
-  for the installer, so a bump is verified by hand like every other checksum-only pin. The
-  entry is carried by the local registry for now: the standard registry's, with two changes
-  for two defects in the [known upstream bugs](./upstream.md), the checksum file read by
-  pattern (aqua records the posix checksums under one wrong environment otherwise) and the
-  Windows download URL ending in `.exe` (the standard entry's answers 404). The pin lives in
-  the Rust repository's `.hermetic/hermetic.yaml` as `rust-lang/rustup@<version>` with
-  `registry: local` (`just do tools add rust-lang/rustup`), not in the baseline: no
-  other repository pays for it. What it links is `rustup-init`.
+- **rustup itself through the toolset.** `rust-lang/rustup` is fetched from the project's
+  own static host: the sourcing ladder's rung 2 without the signature, since rustup
+  publishes none for the installer, so its entry says which protection it gives up, and
+  why, and a bump is verified by hand like every other pin with no signature. The entry
+  lives in the Rust repository's own `.hermetic/hermetic.toml` (`just do tools add`), not in
+  the baseline: no other repository pays for it. What it provides is `rustup-init`.
 - **The toolchain through `rust-toolchain.toml`.** rustup reads it from the working tree, so
   the channel and components are a committed, reviewed file, the same shape as `go.mod`'s
   `go` line, and rustup verifies what it downloads against the release manifest. The
@@ -35,7 +30,7 @@ On Windows the host triple is the GNU one, `x86_64-pc-windows-gnu` and
 msvc triple, whose host builds (build scripts, proc-macros, the tests `cargo test` runs) link
 through the runner image's Visual Studio, which nothing pins. The GNU hosts link with the
 toolchain's own `rust-mingw` component, its linker and C runtime, so the pinned toolchain
-is the whole build on every leg and no runner-image tool and no zig is in a host build. On
+is the whole build on both legs and no runner-image tool and no zig is in a host build. On
 x64 that is rustc's default for the triple; on arm64 the gnullvm host's default linker is a
 MinGW clang it expects on PATH and does not ship, and rustc does not fall back to its own,
 so the lane names `rust-lld` in cargo's linker variable for that target, which links with
@@ -44,6 +39,16 @@ cross builds link through zig either way, the host's own triple included: there 
 variable goes to cargo's `[host]` table for the build scripts and leaves the target, since
 cargo-zigbuild sets a target's linker only where none is set, and a product linked by
 `rust-lld` on one host and by zig on the others is not one product.
+
+On macOS and Linux a host build, the binaries of `build rust` included, links through the
+host's C compiler, which nothing pins
+([the execution environment](./recipes.md#the-execution-environment-is-hermetic), the host's
+C compiler). On Linux that is `cc`, rustc's default, which the baseline names among the
+host's programs as one a host may lack. On macOS the lane names the linker itself, in
+cargo's linker variable for the host triple: the clang `CC` points at, the selected developer
+directory's own. rustc's default there is the `cc` of `PATH`, which the sealed `PATH` does
+not have, and which on the host is the `/usr/bin` shim `CC` is there to avoid. The cross
+builds treat that variable as they do on Windows.
 
 ## What a lane does
 
@@ -59,11 +64,13 @@ project's default.
 - `lint rust`: `cargo fmt --check` and `cargo clippy` with warnings denied, every target and
   feature. `fix rust`: the same two, mutating.
 - `test rust`: `cargo test`, every feature.
-- `build rust`: the release binaries for this host, in cargo's own `target/release/`.
-  `build rust targets <triple>…`: a release build per target into
+- `build rust`: the release binaries for this host, in cargo's own `target/release/`,
+  linked as every host build is: on macOS and Linux by the host's C compiler, which nothing
+  pins. They are to run here, and are not what ships.
+  `build rust targets <triple>…`: what ships, a release build per target into
   `target/<triple>/release/`, linked through the project's pinned zig (`ziglang/zig` in
-  `.hermetic/hermetic.yaml`) by the project's pinned cargo-zigbuild
-  (`rust-cross/cargo-zigbuild`, a standard-registry package): one C toolchain for the C and
+  `.hermetic/hermetic.toml`) by the project's pinned cargo-zigbuild
+  (`rust-cross/cargo-zigbuild`): one C toolchain for the C and
   the Rust builds, so a crate with a C dependency builds the same way, and a macOS or
   Windows target links from any host (zig ships the libSystem stubs and the MinGW-w64 CRT).
   cargo-zigbuild maps the triple to a zig target and keeps the list of linker arguments

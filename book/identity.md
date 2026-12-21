@@ -212,20 +212,13 @@ links into took git down in every session
 
 **The sessions' tool root.** Everything a session installs or caches lives under one
 directory of its own, `~/.local/share/limen-agent`, created by `limen-install-agent`: a
-hermetic root of their own (`HERMETIC_ROOT_DIR`, holding the toolset's pins copied from the
-machine's root, a `bin/hermetic` that is a symlink to the machine's binary, which every tool
-link hermetic plants in that `bin` points at and which follows the machine's nightly bump
-where a copy would not, and a store of its own), a home for the verifiers (`LIMEN_AGENT_HOME`:
-slsa-verifier keeps its TUF cache under `$HOME/.sigstore` and reads no other variable,
-[known upstream bugs](./upstream.md)), the Go module and build caches, cargo and the XDG
-cache. The sandbox's write list is the directories the installer was given plus that root;
-the human's tool roots, Go caches, cargo and sigstore cache are not writable to a session,
-so nothing a sandboxed command writes is ever executed outside the sandbox. The installer
-puts the pins in the root and nothing per repository: a session approves a checkout's
-policy and installs its pins itself, and every real install runs with `HOME` at the agent
-home, which the `tools` recipes and the contribute skill do by themselves. For that first
-command to run at all, the harness's own `env`, resolved through PATH outside the sandbox
-with the checkout's manifest, must not be a toolset link: limen's registry links no `env`.
+hermetic root of their own (`HERMETIC_HOME`, the one directory hermetic keeps everything in:
+its store, the names it links and what was allowed there), a home for a command that keeps
+state under `$HOME` and reads no other variable (`LIMEN_AGENT_HOME`), the Go module and
+build caches, cargo and the XDG cache. The sandbox's write list is the directories the
+installer was given plus that root; the human's tool roots, Go caches and cargo are not
+writable to a session, so nothing a sandboxed command writes is ever executed outside the
+sandbox.
 
 **The shared build cache is never cleared while a session builds.** The Go build cache
 under that root is every session's at once. `go clean -cache` on it, with another session's
@@ -246,30 +239,22 @@ from the shell that sourced the rc files. A line in `~/.zshrc` putting the agent
 `bin` first when `CLAUDECODE` is set never changed a session's `PATH`: on 2026-10-12 a
 snapshot written at 11:13, eighteen minutes after that line landed, still led with the
 human's tool `bin`. The installer no longer writes the line
-([farcloser/limen-install#87](https://github.com/farcloser/limen-install/pull/87)). What a
-session runs: the machine root's `bin` first, read-only to it, whose one binary dispatches
-into the sessions' root through `HERMETIC_ROOT_DIR`; a tool linked only in the sessions'
-root is reached through `just`, whose `PATH` is hermetic.
+([farcloser/limen-install#87](https://github.com/farcloser/limen-install/pull/87)).
 
-**A link in the root's `bin` runs only what the checkout declares.** The root's `bin`
-carries a link for every tool any repository ever pinned there, so `xz` is found on
-`PATH` from any directory; but the link resolves its name against the checkout's
-`.hermetic/hermetic.yaml`, found by hermetic's walk upward from the current directory, then
-the root's own pins, the toolset's, and a tool neither declares fails with the library's
-error 004, "command is not found", whatever the host has installed. On 2026-10-14
-forkcloser/go-compress's interop tests looked `xz` and
-`zstd` up through a `just` recipe's hermetic `PATH` and were red in every session, while
-CI, on a runner with both tools, stayed green. A tool a repository runs, tests included,
-is pinned in that repository's `.hermetic/hermetic.yaml`; one no registry carries (xz and zstd, as of
-aqua's standard registry v4.574.0) is probed first, and the test that cannot find it skips
-by name. What the host happens to have is not a dependency.
+**A recipe runs only what the checkout declares.** A recipe's `PATH` is the project's
+tools, the directories its manifest adds and the programs of the host it names, and nothing
+of the operating system: a tool neither `.hermetic/hermetic.toml` nor the baseline it
+includes declares is not found, whatever the host has installed, on a laptop, in a session
+and on a runner alike. A tool a repository runs, tests included, is declared in that
+repository's `.hermetic/hermetic.toml`; a test for one that is optional probes for it first
+and skips by name. What the host happens to have is not a dependency.
 
 **A `Write` deny rule binds Bash too.** `permissions.deny` rules for the file tools are
 also compiled into the sandbox: a `Read` deny becomes a read denial for every command, and
 a `Write` deny becomes a write denial, even inside a directory the sandbox's write list
 allows. On 2026-10-12 the rules `Write(//~/.*)` and `Write(//~/.*/**)`, meant to keep the
 file tools out of the dotfiles, made the agent root under `~/.local/share` unwritable to
-Bash at once: aqua could not write its timestamps and `touch` in the root failed. Name the
+Bash at once: `touch` in the root failed. Name the
 paths the file tools must not write one by one, and never with a pattern that covers a
 directory sessions write through the shell.
 
@@ -362,9 +347,7 @@ closed for tools. Both left the write list with the agent root
 base tools showed it on 2026-10-12: Apple's `mktemp -d` ignores `TMPDIR` and dies there, and
 the `clang` shim runs `xcrun`, whose cache lives there. The fix is on the tool side, not the
 list: `mktemp -d "$TMPDIR/x.XXXXXX"` works sandboxed, and cgo builds pin `CC` and `SDKROOT`
-from `xcode-select -p`, which removes `xcrun` from the path. The `git` shim reads the same
-cache, and the recipes put the developer directory's own git ahead of it
-([recipes](./recipes.md)).
+from `xcode-select -p`, which removes `xcrun` from the path.
 
 **A file in `$TMPDIR` that nothing touches for four days is deleted at midnight.** The
 sandbox's `$TMPDIR` is a directory under `/tmp`, and macOS's `tmp_cleaner` (since 14.0)
@@ -420,10 +403,10 @@ edits apply to every running session at once, and the harness itself runs throug
 each Bash call starts as `env`, resolved through the harness's own `PATH` outside the
 sandbox, so with the toolset first on `PATH` that `env` is the coreutils link, and an empty
 or sick root stops every shell before any command runs. On 2026-10-12 a write-list and
-`env` change meant to give sessions a tool root of their own pointed `AQUA_ROOT_DIR` at a
-root nobody had populated; every session's shell died at once, and the bootstrap could not
-run from inside the sandbox because slsa-verifier keeps its TUF cache under `~/.sigstore`
-([known upstream bugs](./upstream.md)), which the same change had just made read-only. A
+`env` change meant to give sessions a tool root of their own pointed the tools at a root
+nobody had populated; every session's shell died at once, and the bootstrap could not run
+from inside the sandbox because a verifier kept its cache under `~/.sigstore`, which the
+same change had just made read-only. A
 throwaway project with its own `.claude/settings.local.json` and one fresh session would
 have shown both before anyone else was affected. Populate before you point, add before you
 remove, and restart for what only a restart applies.
@@ -441,7 +424,7 @@ proven by running the recipe both ways, variable set and unset.
 **An excluded command names a fixed, human-owned binary by absolute path, or nothing.** A
 sandbox exclusion is matched on the typed command, but what runs unsandboxed is whatever
 that name resolves to. `just kernel` is the `kernel` recipe of the current `.justfile`,
-repository content a session edits; `ossein *` resolves through aqua into the agent root,
+repository content a session edits; `ossein *` resolves through hermetic into the agent root,
 which sessions write; `./.build/ossein *` is a binary the session just built. Each was an
 escape with a prompt in front of it, and the prompt shows the name, not the contents. On
 2026-10-12 the list went from nine entries to one,

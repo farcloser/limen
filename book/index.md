@@ -20,8 +20,8 @@ every language, and a sub-document holds one language's form.
 - **The rig**: limen, what every repository carries and runs.
   - [Mandatory files](./mandatory-files.md): the pinned and seeded files, and why.
   - [The shared recipes](./recipes.md): the hermetic environment and the `just` lanes.
-  - [Project tooling](./tooling.md): aqua, the Go-built tools, `pins.yaml`, Renovate, the
-    checksum workflow, machine setup.
+  - [Project tooling](./tooling.md): hermetic, the Go-built tools, Renovate, the relock
+    workflow, machine setup.
   - [GitHub settings](./github.md): rulesets, the CI and security lanes, the audit.
   - [Creating and onboarding an organization](./organizations.md): the steps in order, from
     an empty organization to its first governed repository; moving a repository in.

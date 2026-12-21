@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"os/signal"
 	"regexp"
 	"runtime/debug"
@@ -109,10 +108,6 @@ const (
 // errFormat is the uniform "limen: <error>" stderr line.
 const errFormat = "limen: %v\n"
 
-// aquaBinary is the toolset's resolver bootstrap shells out to: hermetic, on
-// the PATH wherever limen runs.
-const aquaBinary = "hermetic"
-
 // dirPermissions is owner-only, like everything limen creates — loosening a
 // checkout is the user's deliberate act, never the tool's.
 const dirPermissions = 0o700
@@ -146,8 +141,6 @@ func Run(version string, args []string, stdout, stderr io.Writer) int {
 		return runGithub(ctx, args[1:], stdout, stderr)
 	case cmdGuard:
 		return runGuard(ctx, args[1:], stdout, stderr)
-	case cmdPins:
-		return runPins(ctx, args[1:], stdout, stderr)
 	case cmdSigners:
 		return runSigners(args[1:], stdout, stderr)
 	case cmdVulndb:
@@ -433,13 +426,13 @@ func runBootstrap(ctx context.Context, version string, args []string, stdout, st
 		return 2
 	}
 
-	// A dev build cannot pin itself: there is no release (and no checksums)
-	// matching the working tree. Warn — the files seeded from this tree may
-	// disagree with the embedded pin's release until that pin is bumped.
+	// A dev build cannot pin itself: there is no release matching the working
+	// tree. Warn — the files seeded from this tree may disagree with the
+	// embedded pin's release until that pin is bumped.
 	if releaseVersion(version) == "" {
 		_, _ = fmt.Fprintln(
 			stderr,
-			"limen: dev build — the seeded .hermetic/hermetic.yaml keeps the embedded limen pin, which may predate the files seeded from this working tree",
+			"limen: dev build — the seeded .hermetic/hermetic.toml keeps the embedded limen pin, which may predate the files seeded from this working tree",
 		)
 	}
 
@@ -460,54 +453,19 @@ func runBootstrap(ctx context.Context, version string, args []string, stdout, st
 	if code != 0 {
 		return code
 	}
-	// Install the pinned tooling: authorize the local registry, then link the
-	// tools (each downloads lazily on first use). All output goes to stderr
-	// so -json keeps a clean machine-readable stdout.
-	if err := installTooling(ctx, root, stderr); err != nil {
+	// Fetch the pinned tools, so the first recipe does not. Output goes to
+	// stderr so -json keeps a clean machine-readable stdout.
+	if err := rules.Hermetic(ctx, root, stderr, "install"); err != nil {
 		_, _ = fmt.Fprintf(stderr, errFormat, err)
 		_, _ = fmt.Fprintf(stderr, "the repository is set up; once hermetic is available run, from %s:\n", root)
-		_, _ = fmt.Fprint(
-			stderr,
-			"  hermetic policy allow .hermetic/policy.yaml && hermetic update-checksum --prune && hermetic install -l\n",
-		)
+		_, _ = fmt.Fprint(stderr, "  hermetic install\n")
 
 		return 1
 	}
 
+	_, _ = fmt.Fprintf(stderr, "\nto type its tools by name, from %s: hermetic allow\n", root)
+
 	return 0
-}
-
-// installTooling runs hermetic to make the repo's pinned tools available: it
-// authorizes the committed local-registry policy, refreshes the checksums for
-// whatever the manifest pins (a no-op on the pristine seed), then installs
-// (links) every tool. It runs with the repo as the working directory so
-// hermetic's walk finds .hermetic/hermetic.yaml.
-func installTooling(ctx context.Context, root string, progress io.Writer) error {
-	steps := [][]string{
-		{"policy", "allow", ".hermetic/policy.yaml"},
-		{"update-checksum", "--prune"},
-		{"install", "-l"},
-	}
-	for _, step := range steps {
-		// --log-level warn: the per-package INFO lines drown the bootstrap
-		// output; warnings and errors still come through.
-		args := append([]string{"--log-level", "warn"}, step...)
-		command := aquaBinary + " " + strings.Join(args, " ")
-
-		_, _ = fmt.Fprintf(progress, "\n$ %s\n", command)
-
-		// aquaBinary is a constant; every argument is from the fixed lists above.
-		cmd := exec.CommandContext(ctx, aquaBinary, args...) // #nosec G204 -- see above.
-		cmd.Dir = root
-		cmd.Stdout = progress
-
-		cmd.Stderr = progress
-		if err := cmd.Run(); err != nil {
-			return fmt.Errorf("%s failed: %w", command, err)
-		}
-	}
-
-	return nil
 }
 
 // allowedLicenses is the comma-separated list of license ids bootstrap accepts,
@@ -648,8 +606,6 @@ Usage:
   limen guard -memory <MiB> [-dir <directory>] -- <command> [args…]
                                           Run the command, in the directory when one is given, and
                                           end any process of it that holds more memory than the limit
-  limen pins get <name> <field>           Print a pinned artifact's version, url, or sha256
-  limen pins refresh [-all] [path]        Recompute stale digests in pins.yaml, verified
   limen signers add <principal> <key>     List a signing key in .lint-signers
   limen signers retire <fingerprint>      End a signing key's window in .lint-signers
   limen vulndb [-source url] <dir>        Fetch the Go vulnerability database into dir, retried,
@@ -665,9 +621,8 @@ bootstrap flags:
   -holder name    Copyright holder for a generated LICENSE (default "Farcloser")
   -force          Proceed even if the target directory is not empty
 
-After writing files, bootstrap runs "hermetic policy allow .hermetic/policy.yaml",
-"hermetic update-checksum --prune", and "hermetic install -l" to install the
-pinned tooling.
+After writing files, bootstrap runs "hermetic lock" and "hermetic install" to
+resolve and fetch the pinned tooling.
 
 Exit codes:
   0  success (check: all passed; fix/bootstrap: all rules resolved)

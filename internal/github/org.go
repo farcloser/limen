@@ -874,9 +874,9 @@ const renovateAppSlug = "renovate"
 // audit.
 //
 // The Renovate assertion is a floor. Every repository limen governs carries a
-// seeded renovate.json and a content-pinned checksum-refresh workflow that
+// seeded renovate.json and a content-pinned relock workflow that
 // exists only to serve Renovate's branches; without the app installed on the
-// organization none of it runs, and every pin — tool versions in aqua.yaml,
+// organization none of it runs, and every pin — tool versions in hermetic.toml,
 // action SHAs in the workflows — silently stops moving. Installing a GitHub
 // App is a browser-only consent flow (there is no API for it), so the finding
 // carries no fix. A self-hosted Renovate is a legitimate exemption: declare it
