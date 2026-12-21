@@ -1,7 +1,6 @@
 package limen_test
 
 import (
-	"archive/zip"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -16,11 +15,11 @@ import (
 )
 
 // The checksum workflow's finish job commits what a project's converge
-// recipe changed, with a token that can write, from an archive made by a job
+// recipe changed, with a token that can write, from a document made by a job
 // that ran the project's code. Its commit step decides which names reach the
 // branch, and nothing else in the repository runs it: these tests lift the
 // step's script out of the workflow file and run it against repositories and
-// archives made for the purpose, a hostile archive's included.
+// documents made for the purpose, a hostile one's included.
 
 const checksumWorkflow = ".github/workflows/limen-update-aqua-checksum.yaml"
 
@@ -82,9 +81,9 @@ func liftStepFrom(t *testing.T, workflow, job, marker string) string {
 // stepTools is a directory of stand-ins the steps find first on their PATH.
 // curl is one everywhere: it keeps the payload it was handed and answers as
 // GitHub does a commit that landed. The steps are written for the Linux
-// runner; on macOS two tools they call differ from GNU's (base64 has no -w,
-// mktemp does not read TMPDIR), and a stand-in gives each the GNU behaviour
-// the script asks for.
+// runner; on macOS two tools they call differ from GNU's (base64 has no -w
+// and decodes a file it is named, mktemp does not read TMPDIR), and a
+// stand-in gives each the GNU behaviour the script asks for.
 func stepTools(t *testing.T) string {
 	t.Helper()
 
@@ -96,7 +95,8 @@ printf '{"data":{"createCommitOnBranch":{"commit":{"oid":"0123456789abcdef"}}}}'
 	}
 
 	if runtime.GOOS == "darwin" {
-		tools["base64"] = "#!/bin/sh\n[ \"$1\" = \"-w0\" ] && shift\n/usr/bin/base64 -i \"$1\" | tr -d '\\n'\n"
+		tools["base64"] = "#!/bin/sh\n[ \"$1\" = \"-d\" ] && exec /usr/bin/base64 -d\n" +
+			"[ \"$1\" = \"-w0\" ] && shift\n/usr/bin/base64 -i \"$1\" | tr -d '\\n'\n"
 		tools["mktemp"] = "#!/bin/sh\nexec /usr/bin/mktemp -d \"${TMPDIR%/}/step.XXXXXX\"\n"
 	}
 
@@ -120,7 +120,7 @@ func requireRunnerTools(t *testing.T) {
 		t.Skip("the checksum workflow's jobs run on Linux")
 	}
 
-	for _, tool := range []string{"bash", "git", "jq", "python3", "cmp"} {
+	for _, tool := range []string{"bash", "git", "jq", "cmp"} {
 		if _, err := exec.LookPath(tool); err != nil {
 			t.Fatalf("the step calls %s, which is not on the PATH", tool)
 		}
@@ -209,52 +209,40 @@ func convergeRepo(t *testing.T, declared string) string {
 	return dir
 }
 
-// convergeArchive writes the artifact as the finish job downloads it: one
-// archive under <temp>/converge, holding the status the collecting step
-// wrote, NUL-ended entries, and the files it copied under files/.
-func convergeArchive(t *testing.T, temp string, status []string, files map[string]string) {
+// convergeDocument is the artifact as the collecting step makes it: one JSON
+// object, each name with the base64 of its bytes, the status under `status`,
+// NUL-ended entries, and each file under `files/<name>`.
+func convergeDocument(t *testing.T, status []string, files map[string]string) []byte {
+	t.Helper()
+
+	entries := ""
+	for _, entry := range status {
+		entries += entry + "\x00"
+	}
+
+	members := map[string]string{"status": base64.StdEncoding.EncodeToString([]byte(entries))}
+	for name, content := range files {
+		members["files/"+name] = base64.StdEncoding.EncodeToString([]byte(content))
+	}
+
+	document, err := json.Marshal(members)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return document
+}
+
+// downloadConverge writes document as the finish job downloads it: the one
+// file under <temp>/converge.
+func downloadConverge(t *testing.T, temp string, document []byte) {
 	t.Helper()
 
 	if err := os.MkdirAll(filepath.Join(temp, "converge"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 
-	out, err := os.Create(filepath.Join(temp, "converge", "converge.zip"))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	defer func() { _ = out.Close() }()
-
-	archive := zip.NewWriter(out)
-
-	members := map[string]string{"status": ""}
-	for _, entry := range status {
-		members["status"] += entry + "\x00"
-	}
-
-	for name, content := range files {
-		members["files/"+name] = content
-	}
-
-	for name, content := range members {
-		member, err := archive.Create(name)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		// A member whose name ends in a slash is a directory to the writer,
-		// which takes no bytes for it: the hostile archive's bare `files/`.
-		if strings.HasSuffix(name, "/") {
-			continue
-		}
-
-		if _, err := member.Write([]byte(content)); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	if err := archive.Close(); err != nil {
+	if err := os.WriteFile(filepath.Join(temp, "converge", "converge.json"), document, 0o600); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -363,6 +351,9 @@ type convergeCase struct {
 	declared string
 	status   []string
 	files    map[string]string
+	// document, when set, is the artifact as it is, in place of the one made
+	// of status and files.
+	document string
 	// refused is a part of the message the step fails with; empty when the
 	// run is carried.
 	refused string
@@ -447,7 +438,7 @@ func carriedConvergeCases() []convergeCase {
 	}
 }
 
-// hostileConvergeCases are runs whose archive names what the project did
+// hostileConvergeCases are runs whose document names what the project did
 // not declare: each is refused whole.
 func hostileConvergeCases() []convergeCase {
 	const undeclared = "does not declare"
@@ -541,6 +532,40 @@ func hostileConvergeCases() []convergeCase {
 	return cases
 }
 
+// badDocumentCases are artifacts that are not the document the collecting
+// step makes: the job that wrote it ran the project's code, so the commit
+// step takes none of it on trust.
+func badDocumentCases() []convergeCase {
+	const notOne = "not one object of names and contents"
+
+	encoded := func(content string) string { return base64.StdEncoding.EncodeToString([]byte(content)) }
+	changed := encoded(" M single.lock\x00")
+
+	refused := func(name, document, message string) convergeCase {
+		return convergeCase{name: name, declared: declaredFileAndDir, document: document, refused: message}
+	}
+
+	return []convergeCase{
+		refused("an artifact that is no JSON", "PK\x03\x04 not a document", notOne),
+		refused("an artifact that is a list", `["status"]`, notOne),
+		refused("an artifact of two documents", `{"status":""}{"status":""}`, notOne),
+		refused("a name whose contents are no string", `{"status":"","files/single.lock":{"x":"y"}}`, notOne),
+		refused("a document with no status", `{"files/single.lock":"`+encoded("x")+`"}`, "carries no status"),
+		refused("a status that is no base64", `{"status":"!!!"}`, "carries no status"),
+		refused(
+			"a file whose contents are no base64",
+			`{"status":"`+changed+`","files/single.lock":"!!!"}`,
+			"could not be read out of the artifact",
+		),
+		{
+			name: "a name that is another's as a pattern or a path stays its own", declared: declaredFileAndDir,
+			document: `{"status":"` + changed + `","files/single.lock":"` + encoded("LOCK\n") +
+				`","files/single?lock":"` + encoded("evil") + `","files/./single.lock":"` + encoded("evil") + `"}`,
+			additions: map[string]string{"single.lock": "LOCK\n"},
+		},
+	}
+}
+
 // testModuleConvergeCases are runs over what every repository declares
 // without saying so: the go.mod of a test module (internal/<name>/go.mod)
 // and the go.sum beside it, each a tracked regular file, and nothing else of
@@ -630,7 +655,7 @@ func testModuleConvergeCases() []convergeCase {
 }
 
 // badDeclarationCases are .converge files the step refuses before it reads
-// the archive.
+// the document.
 func badDeclarationCases() []convergeCase {
 	const (
 		forbidden = "is not a path a derived file may have"
@@ -666,13 +691,20 @@ func TestConvergeCommitStep(t *testing.T) {
 	tools := stepTools(t)
 
 	for _, tc := range slices.Concat(
-		carriedConvergeCases(), hostileConvergeCases(), testModuleConvergeCases(), badDeclarationCases(),
+		carriedConvergeCases(), hostileConvergeCases(), badDocumentCases(), testModuleConvergeCases(),
+		badDeclarationCases(),
 	) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
 			repo, temp := convergeRepo(t, tc.declared), t.TempDir()
-			convergeArchive(t, temp, tc.status, tc.files)
+
+			document := []byte(tc.document)
+			if tc.document == "" {
+				document = convergeDocument(t, tc.status, tc.files)
+			}
+
+			downloadConverge(t, temp, document)
 
 			failed, output, sent := runCommitStep(t, script, tools, repo, temp)
 
@@ -768,35 +800,13 @@ func TestConvergeCollectsWhatTheCommitStepReads(t *testing.T) {
 		"PATH=" + tools + string(os.PathListSeparator) + os.Getenv("PATH"), "RUNNER_TEMP=" + collected,
 	}, "bash", "--noprofile", "--norc", "-eo", "pipefail", collectFile)
 
-	status, err := os.ReadFile(filepath.Join(collected, "converge", "status"))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	files := map[string]string{}
-	root := filepath.Join(collected, "converge", "files")
-
-	err = filepath.WalkDir(root, func(path string, entry os.DirEntry, walkErr error) error {
-		if walkErr != nil || entry.IsDir() {
-			return walkErr
-		}
-
-		content, readErr := os.ReadFile(path)
-		if readErr != nil {
-			return readErr
-		}
-
-		relative, relErr := filepath.Rel(root, path)
-		files[filepath.ToSlash(relative)] = string(content)
-
-		return relErr
-	})
+	document, err := os.ReadFile(filepath.Join(collected, "converge", "converge.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	temp := t.TempDir()
-	convergeArchive(t, temp, strings.Split(strings.TrimSuffix(string(status), "\x00"), "\x00"), files)
+	downloadConverge(t, temp, document)
 
 	failed, output, sent := runCommitStep(
 		t,
