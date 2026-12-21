@@ -3,9 +3,10 @@ package github
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strconv"
 	"strings"
+
+	api "go.farcloser.world/fragglerock/github"
 )
 
 // Org-level check identifiers (design/LIMEN-GITHUB.md, O1–O7). Same naming
@@ -54,7 +55,6 @@ const (
 	securityConfigDefaultFor  = "all"
 	securityConfigNotSet      = "not_set"
 	securityConfigEnforced    = "enforced"
-	securityConfigsPath       = "/code-security/configurations"
 )
 
 // knownOrgChecks is every org-level identifier, merged into knownChecks for
@@ -92,23 +92,6 @@ func knownOrgChecks() map[string]bool {
 	}
 }
 
-// orgSettings is the subset of GET /orgs/{org} the audit reads. Every
-// governed field is a pointer, deliberately: the endpoint answers even
-// anonymously, with the admin-only fields simply ABSENT — a zero value would
-// read as compliant. nil means "the token cannot see this", which is
-// unverifiable, never a pass.
-type orgSettings struct {
-	TwoFactorRequirementEnabled        *bool   `json:"two_factor_requirement_enabled"`
-	DefaultRepositoryPermission        *string `json:"default_repository_permission"`
-	MembersCanCreatePublicRepositories *bool   `json:"members_can_create_public_repositories"`
-	MembersCanForkPrivateRepositories  *bool   `json:"members_can_fork_private_repositories"`
-	MembersCanChangeRepoVisibility     *bool   `json:"members_can_change_repo_visibility"`
-	MembersCanDeleteRepositories       *bool   `json:"members_can_delete_repositories"`
-	MembersCanCreatePublicPages        *bool   `json:"members_can_create_public_pages"`
-	WebCommitSignoffRequired           *bool   `json:"web_commit_signoff_required"`
-	Description                        *string `json:"description"`
-}
-
 // Endpoint-specific unverifiable hints (static errors per err113).
 var (
 	errOrgHookScope = errors.New(
@@ -131,60 +114,7 @@ const (
 	orgPermissionNone = "none"
 	enabledReposNone  = "none"
 	enabledReposAll   = "all"
-	methodPut         = "PUT"
 )
-
-// Named shapes for the inventory decoders (revive: no nested anonymous
-// structs).
-type orgNamed struct {
-	Name string `json:"name"`
-}
-
-type orgLogin struct {
-	Login string `json:"login"`
-}
-
-type orgAppInstallation struct {
-	AppSlug string `json:"app_slug"`
-}
-
-type orgSecurityDefault struct {
-	DefaultForNewRepos string   `json:"default_for_new_repos"`
-	Configuration      orgNamed `json:"configuration"`
-}
-
-// orgSecurityConfigurationRequest is the configuration the fixer creates, as
-// GitHub takes it. AdvancedSecurity is not ours to leave out: with secret
-// scanning enabled and that field absent, or carried by the newer
-// secret_protection field in its place, GitHub refuses the request ("GitHub
-// advanced security must be enabled when any GHAS feature is set to
-// enabled", 400; a free-plan organization, 2026-11-26). Dependabot security
-// updates are disabled, the floor auditOrgDependabotSecurityUpdates asserts.
-// Code scanning is left unset: it is a repository's opt-in.
-type orgSecurityConfigurationRequest struct {
-	Name                         string `json:"name"`
-	Description                  string `json:"description"`
-	AdvancedSecurity             string `json:"advanced_security"`
-	DependencyGraph              string `json:"dependency_graph"`
-	DependabotAlerts             string `json:"dependabot_alerts"`
-	DependabotSecurityUpdates    string `json:"dependabot_security_updates"`
-	SecretScanning               string `json:"secret_scanning"`
-	SecretScanningPushProtection string `json:"secret_scanning_push_protection"`
-	PrivateVulnerabilityReports  string `json:"private_vulnerability_reporting"`
-	CodeScanningDefaultSetup     string `json:"code_scanning_default_setup"`
-	Enforcement                  string `json:"enforcement"`
-}
-
-type orgSecurityConfiguration struct {
-	Name string `json:"name"`
-	// TargetType is "organization" for a configuration this org owns,
-	// "global" for the GitHub-provided ones, "enterprise" for inherited.
-	// Only the first is writable: the others answer PATCH with 403.
-	TargetType                string `json:"target_type"`
-	Enforcement               string `json:"enforcement"`
-	DependabotSecurityUpdates string `json:"dependabot_security_updates"`
-	ID                        int    `json:"id"`
-}
 
 // AuditOrg checks the organization's settings against the baseline (O1–O7 of
 // design/LIMEN-GITHUB.md). overrides maps exempted check identifiers to reasons,
@@ -196,13 +126,12 @@ type orgSecurityConfiguration struct {
 // advisories rather than auto-fixes (creating a repository is a human act),
 // and org rulesets are absent entirely — their migration from the per-repo
 // rulesets is phase 4 of the design.
-func AuditOrg(ctx context.Context, org string, overrides map[string]string) ([]Finding, []Change) {
+func (c *Connection) AuditOrg(ctx context.Context, org string, overrides map[string]string) ([]Finding, []Change) {
 	aud := &auditor{
-		ctx:           ctx,
-		client:        orgClient(org),
-		owner:         org,
-		overrides:     overrides,
-		settingsPatch: map[string]any{},
+		ctx:       ctx,
+		client:    c.organization(org),
+		owner:     org,
+		overrides: overrides,
 	}
 
 	aud.auditOrgObject()
@@ -221,12 +150,14 @@ func AuditOrg(ctx context.Context, org string, overrides map[string]string) ([]F
 // auditOrgObject covers every check answered by GET /orgs/{org}: the O1
 // membership floor, the O6 profile, and the org-wide DCO switch. Fixable
 // fields stage into the consolidated PATCH /orgs/{org}.
+//
+// The endpoint answers even anonymously, with the admin-only fields simply
+// absent: a governed field GitHub did not give is one the token cannot see,
+// which is unverifiable, never a pass.
 func (a *auditor) auditOrgObject() {
-	var settings orgSettings
-
-	outcome := a.client.getJSON(a.ctx, "", &settings)
-	if outcome.err != nil || outcome.notFound {
-		a.unverifiable(orNotFound(outcome),
+	settings, err := a.client.read.Organization(a.ctx, a.owner)
+	if err != nil {
+		a.unverifiable(err,
 			checkOrgTwoFactor, checkOrgDefaultRepoPerm, checkOrgCreatePublicRepos,
 			checkOrgForkPrivateRepos, checkOrgChangeVisibility, checkOrgDeleteRepos,
 			checkOrgCreatePublicPages, checkOrgWebCommitSignoff, checkOrgProfileDescription)
@@ -241,7 +172,7 @@ func (a *auditor) auditOrgObject() {
 // auditOrgMembershipFloor is O1: authentication and what members can do
 // unilaterally. Repos are bootstrapped, not clicked — creation of anything
 // public, visibility changes, and deletions are owner acts.
-func (a *auditor) auditOrgMembershipFloor(settings orgSettings) {
+func (a *auditor) auditOrgMembershipFloor(settings *api.Organization) {
 	switch {
 	case settings.TwoFactorRequirementEnabled == nil:
 		a.unverifiable(errFieldNotVisible, checkOrgTwoFactor)
@@ -254,20 +185,19 @@ func (a *auditor) auditOrgMembershipFloor(settings orgSettings) {
 			"two-factor authentication is not required — enable it by hand (members without 2FA are removed)", nil)
 	}
 
-	switch {
-	case settings.DefaultRepositoryPermission == nil:
+	switch settings.DefaultRepositoryPermission {
+	case "":
 		a.unverifiable(errFieldNotVisible, checkOrgDefaultRepoPerm)
-	case *settings.DefaultRepositoryPermission == orgPermissionRead,
-		*settings.DefaultRepositoryPermission == orgPermissionNone:
+	case orgPermissionRead, orgPermissionNone:
 		a.flag(checkOrgDefaultRepoPerm, StatusOK, "", "",
-			"members' default repository permission is "+*settings.DefaultRepositoryPermission, nil)
+			"members' default repository permission is "+settings.DefaultRepositoryPermission, nil)
 	default:
 		a.flag(checkOrgDefaultRepoPerm, StatusFail,
-			*settings.DefaultRepositoryPermission, orgPermissionRead,
+			settings.DefaultRepositoryPermission, orgPermissionRead,
 			"members' default repository permission must be read (or none — stricter passes)",
 			a.patchSettings(checkOrgDefaultRepoPerm,
-				"default repository permission: "+*settings.DefaultRepositoryPermission+" → read",
-				map[string]any{"default_repository_permission": orgPermissionRead}))
+				"default repository permission: "+settings.DefaultRepositoryPermission+" → read",
+				func(patch *settingsPatch) { patch.organization.DefaultRepositoryPermission = new(orgPermissionRead) }))
 	}
 
 	// The CHECK fails only on public creation (a paid-plan org allowing
@@ -287,7 +217,7 @@ func (a *auditor) auditOrgMembershipFloor(settings orgSettings) {
 			a.patchSettings(
 				checkOrgCreatePublicRepos,
 				"members_can_create_repositories: → false (creation off entirely — the plan-portable floor; owners still create)",
-				map[string]any{"members_can_create_repositories": false},
+				func(patch *settingsPatch) { patch.organization.MembersCanCreateRepositories = new(false) },
 			))
 	}
 
@@ -296,6 +226,9 @@ func (a *auditor) auditOrgMembershipFloor(settings orgSettings) {
 		value:       settings.MembersCanForkPrivateRepositories,
 		compliantIs: false,
 		field:       "members_can_fork_private_repositories",
+		stage: func(patch *settingsPatch) {
+			patch.organization.MembersCanForkPrivateRepositories = new(false)
+		},
 		okMessage:   "members cannot fork private repositories",
 		failMessage: "members must not be able to fork private repositories",
 	})
@@ -304,6 +237,7 @@ func (a *auditor) auditOrgMembershipFloor(settings orgSettings) {
 		value:       settings.MembersCanCreatePublicPages,
 		compliantIs: false,
 		field:       "members_can_create_public_pages",
+		stage:       func(patch *settingsPatch) { patch.organization.MembersCanCreatePublicPages = new(false) },
 		okMessage:   "members cannot create public GitHub Pages sites",
 		failMessage: "members must not be able to publish public GitHub Pages sites",
 	})
@@ -312,6 +246,7 @@ func (a *auditor) auditOrgMembershipFloor(settings orgSettings) {
 		value:       settings.WebCommitSignoffRequired,
 		compliantIs: true,
 		field:       "web_commit_signoff_required",
+		stage:       func(patch *settingsPatch) { patch.organization.WebCommitSignoffRequired = new(true) },
 		okMessage:   "web commits require sign-off org-wide",
 		failMessage: "web commits must require sign-off org-wide (DCO — the repo-level twin inherits this)",
 	})
@@ -330,6 +265,7 @@ func (a *auditor) auditOrgMembershipFloor(settings orgSettings) {
 // compliant value (a struct, not positional bools — the toggle doctrine).
 type boolFloor struct {
 	value       *bool
+	stage       func(*settingsPatch)
 	check       string
 	field       string
 	okMessage   string
@@ -350,7 +286,7 @@ func (a *auditor) orgBoolFloor(floor boolFloor) {
 		a.flag(floor.check, StatusFail, current, desired, floor.failMessage,
 			a.patchSettings(floor.check,
 				floor.field+": "+current+" → "+desired,
-				map[string]any{floor.field: floor.compliantIs}))
+				floor.stage))
 	}
 }
 
@@ -368,8 +304,8 @@ func (a *auditor) orgReadOnlyFloor(check string, value *bool, okMessage, adviceM
 }
 
 // auditOrgProfile is O6 — low stakes, advisory prose only.
-func (a *auditor) auditOrgProfile(settings orgSettings) {
-	if settings.Description != nil && strings.TrimSpace(*settings.Description) != "" {
+func (a *auditor) auditOrgProfile(settings *api.Organization) {
+	if strings.TrimSpace(settings.Description) != "" {
 		a.flag(checkOrgProfileDescription, StatusOK, "", "", "the organization has a description", nil)
 
 		return
@@ -387,13 +323,9 @@ func (a *auditor) auditOrgProfile(settings orgSettings) {
 // here rather than through flag()'s generic exemption, which cannot compare
 // the declaration against reality.
 func (a *auditor) auditOrgAdmins() {
-	var admins []struct {
-		Login string `json:"login"`
-	}
-
-	outcome := a.client.getJSONAllPages(a.ctx, "/members?role=admin&per_page=100", &admins)
-	if outcome.err != nil || outcome.notFound {
-		a.unverifiable(orNotFound(outcome), checkOrgAdmins)
+	admins, err := a.client.read.OrganizationOwners(a.ctx, a.owner)
+	if err != nil {
+		a.unverifiable(err, checkOrgAdmins)
 
 		return
 	}
@@ -464,13 +396,6 @@ func (a *auditor) auditOrgActions() {
 	a.auditOrgSelfHostedRunners()
 }
 
-// orgActionsPermissions is the GET/PUT /orgs/{org}/actions/permissions shape.
-type orgActionsPermissions struct {
-	EnabledRepositories string `json:"enabled_repositories"`
-	AllowedActions      string `json:"allowed_actions"`
-	ShaPinningRequired  *bool  `json:"sha_pinning_required"`
-}
-
 // auditOrgActionsPermissions covers the enabled-repositories policy, the
 // allowed-actions policy, and org-wide SHA pinning. The PUT replaces the
 // whole object, so a fix must send every field — but the target is built from
@@ -485,40 +410,38 @@ type orgActionsPermissions struct {
 // already-restricted policy keeps whatever allowlist (or local_only
 // semantics) it has.
 func orgActionsFix(
-	permissions orgActionsPermissions,
+	permissions *api.OrganizationActionsPermissions,
 	targetScope, targetAllowed string,
 	shaFixes, allowedFixes bool,
 ) func(context.Context, client) error {
-	return func(ctx context.Context, apiClient client) error {
-		payload := map[string]any{
-			"enabled_repositories": targetScope,
-			"allowed_actions":      targetAllowed,
+	return func(ctx context.Context, target client) error {
+		payload := api.OrganizationActionsPermissions{
+			EnabledRepositories: targetScope,
+			AllowedActions:      targetAllowed,
 		}
 		// Written back only when the token could read it (nil means the field
 		// was invisible and its check went unverifiable — never guess a value
 		// into a whole-object PUT).
-		if permissions.ShaPinningRequired != nil {
-			payload["sha_pinning_required"] = shaFixes || *permissions.ShaPinningRequired
+		if permissions.SHAPinningRequired != nil {
+			payload.SHAPinningRequired = new(shaFixes || *permissions.SHAPinningRequired)
 		}
 
-		if err := apiClient.writeJSON(ctx, methodPut, "/actions/permissions", payload); err != nil {
-			return err
+		if err := target.write.SetOrganizationActionsPermissions(ctx, target.owner, payload); err != nil {
+			return err //nolint:wrapcheck // the client's error names the call.
 		}
 
 		if !allowedFixes {
 			return nil
 		}
 
-		return apiClient.writeJSON(ctx, methodPut, selectedActionsPath, allowlistPayload(selectedActions{}))
+		return target.setSelectedActions(ctx, allowlist(api.SelectedActions{}))
 	}
 }
 
 func (a *auditor) auditOrgActionsPermissions() {
-	var permissions orgActionsPermissions
-
-	outcome := a.client.getJSON(a.ctx, "/actions/permissions", &permissions)
-	if outcome.err != nil || outcome.notFound {
-		a.unverifiable(orNotFound(outcome),
+	permissions, err := a.client.read.OrganizationActionsPermissions(a.ctx, a.owner)
+	if err != nil {
+		a.unverifiable(err,
 			checkOrgActionsEnabledRepos, checkOrgActionsAllowed, checkOrgActionsShaPinning)
 
 		return
@@ -532,7 +455,7 @@ func (a *auditor) auditOrgActionsPermissions() {
 	allowedFixes := (permissions.AllowedActions == allowedActionsAll ||
 		(permissions.AllowedActions == allowedActionsLocal && a.needsLimenPattern())) &&
 		!a.exempted(checkOrgActionsAllowed)
-	shaFixes := permissions.ShaPinningRequired != nil && !*permissions.ShaPinningRequired &&
+	shaFixes := permissions.SHAPinningRequired != nil && !*permissions.SHAPinningRequired &&
 		!a.exempted(checkOrgActionsShaPinning)
 
 	targetScope := permissions.EnabledRepositories
@@ -543,7 +466,7 @@ func (a *auditor) auditOrgActionsPermissions() {
 
 	targetAllowed := permissions.AllowedActions
 	if allowedFixes {
-		targetAllowed = "selected"
+		targetAllowed = allowedActionsSelected
 	}
 
 	fixPermissions := orgActionsFix(permissions, targetScope, targetAllowed, shaFixes, allowedFixes)
@@ -564,9 +487,9 @@ func (a *auditor) auditOrgActionsPermissions() {
 	a.auditOrgAllowedActions(permissions.AllowedActions, fixPermissions)
 
 	switch {
-	case permissions.ShaPinningRequired == nil:
+	case permissions.SHAPinningRequired == nil:
 		a.unverifiable(errFieldNotVisible, checkOrgActionsShaPinning)
-	case *permissions.ShaPinningRequired:
+	case *permissions.SHAPinningRequired:
 		a.flag(checkOrgActionsShaPinning, StatusOK, "", "",
 			"actions must be pinned to a full commit SHA org-wide", nil)
 	default:
@@ -637,14 +560,9 @@ func (a *auditor) auditOrgAllowedActions(allowed string, fixPermissions func(con
 // auditOrgActionsWorkflowDefaults is the org twin of the repository workflow
 // token checks: read-only GITHUB_TOKEN, no PR approvals from workflows.
 func (a *auditor) auditOrgActionsWorkflowDefaults() {
-	var workflow struct {
-		DefaultWorkflowPermissions   string `json:"default_workflow_permissions"`
-		CanApprovePullRequestReviews bool   `json:"can_approve_pull_request_reviews"`
-	}
-
-	outcome := a.client.getJSON(a.ctx, "/actions/permissions/workflow", &workflow)
-	if outcome.err != nil || outcome.notFound {
-		a.unverifiable(orNotFound(outcome), checkOrgActionsWorkflow, checkOrgActionsApprovePRs)
+	workflow, err := a.client.read.OrganizationWorkflowPermissions(a.ctx, a.owner)
+	if err != nil {
+		a.unverifiable(err, checkOrgActionsWorkflow, checkOrgActionsApprovePRs)
 
 		return
 	}
@@ -659,10 +577,10 @@ func (a *auditor) auditOrgActionsWorkflowDefaults() {
 
 	targetApprove := workflow.CanApprovePullRequestReviews && a.exempted(checkOrgActionsApprovePRs)
 
-	fixWorkflow := func(ctx context.Context, apiClient client) error {
-		return apiClient.writeJSON(ctx, methodPut, "/actions/permissions/workflow", map[string]any{
-			"default_workflow_permissions":     targetPerms,
-			"can_approve_pull_request_reviews": targetApprove,
+	fixWorkflow := func(ctx context.Context, target client) error {
+		return target.write.SetOrganizationWorkflowPermissions(ctx, target.owner, api.WorkflowPermissions{
+			DefaultWorkflowPermissions:   targetPerms,
+			CanApprovePullRequestReviews: targetApprove,
 		})
 	}
 
@@ -697,29 +615,24 @@ func (a *auditor) auditOrgActionsWorkflowDefaults() {
 // auditOrgForkPRApproval is the org twin of the repository fork-PR approval
 // floor: approval only for accounts new to GitHub is below the floor.
 func (a *auditor) auditOrgForkPRApproval() {
-	var approval struct {
-		ApprovalPolicy string `json:"approval_policy"`
-	}
-
-	outcome := a.client.getJSON(a.ctx, "/actions/permissions/fork-pr-contributor-approval", &approval)
+	approval, err := a.client.read.OrganizationForkApproval(a.ctx, a.owner)
 
 	switch {
-	case outcome.err != nil || outcome.notFound:
-		a.unverifiable(orNotFound(outcome), checkOrgForkPRApproval)
-	case approval.ApprovalPolicy == approvalWeakest:
+	case err != nil:
+		a.unverifiable(err, checkOrgForkPRApproval)
+	case approval == approvalWeakest:
 		a.flag(checkOrgForkPRApproval, StatusFail, approvalWeakest, approvalBaseline+" (or stricter)",
 			"fork pull requests must require approval for all first-time contributors org-wide",
 			&Change{
 				Check:   checkOrgForkPRApproval,
 				Summary: "org fork PR approval: " + approvalWeakest + " → " + approvalBaseline,
-				apply: func(ctx context.Context, apiClient client) error {
-					return apiClient.writeJSON(ctx, methodPut, "/actions/permissions/fork-pr-contributor-approval",
-						map[string]any{"approval_policy": approvalBaseline})
+				apply: func(ctx context.Context, target client) error {
+					return target.write.SetOrganizationForkApproval(ctx, target.owner, approvalBaseline)
 				},
 			})
 	default:
 		a.flag(checkOrgForkPRApproval, StatusOK, "", "",
-			"fork pull requests require contributor approval org-wide ("+approval.ApprovalPolicy+")", nil)
+			"fork pull requests require contributor approval org-wide ("+approval+")", nil)
 	}
 }
 
@@ -728,14 +641,14 @@ func (a *auditor) auditOrgForkPRApproval() {
 // GROUPS: GitHub's built-in "Default" group always exists, so counting
 // groups flags every org forever. Plan-gated (404) counts as none.
 func (a *auditor) auditOrgSelfHostedRunners() {
-	runners, outcome := listPages[orgNamed](a.ctx, a.client, "/actions/runners?per_page=100", "runners")
+	runners, err := a.client.read.OrganizationRunners(a.ctx, a.owner)
 
 	switch {
-	case outcome.notFound:
+	case absent(err):
 		a.flag(checkOrgSelfHostedRunners, StatusOK, "", "",
 			"no self-hosted runners (unavailable on this plan)", nil)
-	case outcome.err != nil:
-		a.unverifiable(outcome.err, checkOrgSelfHostedRunners)
+	case err != nil:
+		a.unverifiable(err, checkOrgSelfHostedRunners)
 	case len(runners) == 0:
 		a.flag(checkOrgSelfHostedRunners, StatusOK, "", "", "no self-hosted runners", nil)
 	default:
@@ -744,7 +657,7 @@ func (a *auditor) auditOrgSelfHostedRunners() {
 			names = append(names, runner.Name)
 		}
 
-		a.flag(checkOrgSelfHostedRunners, StatusAdvisory, strings.Join(names, listSeparator), "(none)",
+		a.flag(checkOrgSelfHostedRunners, StatusAdvisory, strings.Join(names, listSeparator), noValue,
 			"self-hosted runner(s) exist — a standing execution surface; review by hand", nil)
 	}
 }
@@ -754,21 +667,19 @@ func (a *auditor) auditOrgSelfHostedRunners() {
 // fields down in favor of configurations, so this is where a repository
 // created tomorrow gets its settings from. An organization with no default
 // fails, and the fix creates the canonical configuration and sets it: its
-// fields were a human's to decide once, and are orgSecurityConfigurationRequest's.
+// fields were a human's to decide once, and are canonicalSecurityConfiguration's.
 // An organization that has a default of its own, whatever its name, passes.
 func (a *auditor) auditOrgSecurityConfiguration() {
-	var defaults []orgSecurityDefault
-
-	outcome := a.client.getJSON(a.ctx, "/code-security/configurations/defaults", &defaults)
+	defaults, err := a.client.read.SecurityConfigurationDefaults(a.ctx, a.owner)
 
 	switch {
-	case outcome.err != nil || outcome.notFound:
-		a.unverifiable(orNotFound(outcome), checkOrgSecurityConfig)
+	case err != nil:
+		a.unverifiable(err, checkOrgSecurityConfig)
 	case len(defaults) == 0:
 		a.flag(
 			checkOrgSecurityConfig,
 			StatusFail,
-			"(none)",
+			noValue,
 			"one canonical configuration, default for new repositories",
 			"no default code security configuration — new repositories are born unconfigured",
 			&Change{
@@ -793,42 +704,55 @@ func (a *auditor) auditOrgSecurityConfiguration() {
 // default for new repositories, creating it first when the organization does
 // not own one of that name: a run that created it and failed on the second
 // request leaves one behind, which the next run sets and does not duplicate.
-func setDefaultSecurityConfiguration(ctx context.Context, org client) error {
-	var configurations []orgSecurityConfiguration
-
-	outcome := org.getJSONAllPages(ctx, securityConfigsPath+"?per_page=100", &configurations)
-	if outcome.err != nil || outcome.notFound {
-		return orNotFound(outcome)
+func setDefaultSecurityConfiguration(ctx context.Context, target client) error {
+	configurations, err := target.read.SecurityConfigurations(ctx, target.owner)
+	if err != nil {
+		return err //nolint:wrapcheck // the client's error names the call.
 	}
 
-	var canonical orgSecurityConfiguration
+	var canonical int64
 
 	for _, configuration := range configurations {
 		if configuration.Name == securityConfigName && configuration.TargetType == securityConfigOrgTarget {
-			canonical = configuration
+			canonical = configuration.ID
 		}
 	}
 
-	if canonical.ID == 0 {
-		if err := org.createJSON(ctx, securityConfigsPath, orgSecurityConfigurationRequest{
-			Name:                         securityConfigName,
-			Description:                  securityConfigDescription,
-			AdvancedSecurity:             enabledValue,
-			DependencyGraph:              enabledValue,
-			DependabotAlerts:             enabledValue,
-			DependabotSecurityUpdates:    disabledValue,
-			SecretScanning:               enabledValue,
-			SecretScanningPushProtection: enabledValue,
-			PrivateVulnerabilityReports:  enabledValue,
-			CodeScanningDefaultSetup:     securityConfigNotSet,
-			Enforcement:                  securityConfigEnforced,
-		}, &canonical); err != nil {
-			return err
+	if canonical == 0 {
+		made, err := target.write.CreateSecurityConfiguration(ctx, target.owner, canonicalSecurityConfiguration())
+		if err != nil {
+			return err //nolint:wrapcheck // the client's error names the call.
 		}
+
+		canonical = made.ID
 	}
 
-	return org.writeJSON(ctx, methodPut, securityConfigsPath+"/"+strconv.Itoa(canonical.ID)+"/defaults",
-		map[string]any{"default_for_new_repos": securityConfigDefaultFor})
+	//nolint:wrapcheck // the client's error names the call.
+	return target.write.SetSecurityConfigurationDefault(ctx, target.owner, canonical, securityConfigDefaultFor)
+}
+
+// canonicalSecurityConfiguration is the configuration the fixer creates, as
+// GitHub takes it. AdvancedSecurity is not ours to leave out: with secret
+// scanning enabled and that field absent, or carried by the newer
+// secret_protection field in its place, GitHub refuses the request ("GitHub
+// advanced security must be enabled when any GHAS feature is set to
+// enabled", 400; a free-plan organization). Dependabot security updates are
+// disabled, the floor auditOrgDependabotSecurityUpdates asserts. Code
+// scanning is left unset: it is a repository's opt-in.
+func canonicalSecurityConfiguration() api.SecurityConfigurationSettings {
+	return api.SecurityConfigurationSettings{
+		Name:                          securityConfigName,
+		Description:                   securityConfigDescription,
+		AdvancedSecurity:              enabledValue,
+		DependencyGraph:               enabledValue,
+		DependabotAlerts:              enabledValue,
+		DependabotSecurityUpdates:     disabledValue,
+		SecretScanning:                enabledValue,
+		SecretScanningPushProtection:  enabledValue,
+		PrivateVulnerabilityReporting: enabledValue,
+		CodeScanningDefaultSetup:      securityConfigNotSet,
+		Enforcement:                   securityConfigEnforced,
+	}
 }
 
 // auditOrgDependabotSecurityUpdates is the organization half of R1's "one
@@ -843,21 +767,23 @@ func setDefaultSecurityConfiguration(ctx context.Context, org client) error {
 // reconciliation and to every repository created after this run. Disabled at
 // the org is the floor asserted once, where new repositories inherit it.
 func (a *auditor) auditOrgDependabotSecurityUpdates() {
-	var configurations []orgSecurityConfiguration
-
-	outcome := a.client.getJSONAllPages(a.ctx, "/code-security/configurations?per_page=100", &configurations)
-	if outcome.err != nil || outcome.notFound {
-		a.unverifiable(orNotFound(outcome), checkOrgDependabotFixes)
+	configurations, err := a.client.read.SecurityConfigurations(a.ctx, a.owner)
+	if err != nil {
+		a.unverifiable(err, checkOrgDependabotFixes)
 
 		return
 	}
 
-	var writable, frozen []orgSecurityConfiguration
+	var writable, frozen []api.SecurityConfiguration
 
 	for _, configuration := range configurations {
 		if configuration.DependabotSecurityUpdates != enabledValue {
 			continue
 		}
+
+		// "organization" is a configuration this organization owns, "global"
+		// the GitHub-provided ones, "enterprise" inherited: only the first is
+		// writable, the others answer PATCH with 403.
 
 		if configuration.TargetType == securityConfigOrgTarget {
 			writable = append(writable, configuration)
@@ -894,13 +820,12 @@ func (a *auditor) auditOrgDependabotSecurityUpdates() {
 
 // disableDependabotFixes patches every offending configuration; the first
 // failure stops the run, so a partial apply is reported rather than hidden.
-func disableDependabotFixes(ctx context.Context, c client, configurations []orgSecurityConfiguration) error {
+func disableDependabotFixes(ctx context.Context, target client, configurations []api.SecurityConfiguration) error {
 	for _, configuration := range configurations {
-		path := "/code-security/configurations/" + strconv.Itoa(configuration.ID)
-		if err := c.writeJSON(ctx, "PATCH", path, map[string]any{
-			"dependabot_security_updates": disabledValue,
-		}); err != nil {
-			return err
+		err := target.write.UpdateSecurityConfiguration(ctx, target.owner, configuration.ID,
+			api.SecurityConfigurationSettings{DependabotSecurityUpdates: disabledValue})
+		if err != nil {
+			return err //nolint:wrapcheck // the client's error names the call.
 		}
 	}
 
@@ -909,7 +834,7 @@ func disableDependabotFixes(ctx context.Context, c client, configurations []orgS
 
 // describeConfigurations names configurations the way a finding reads them:
 // the name a human sees in the settings UI, not the numeric id.
-func describeConfigurations(configurations []orgSecurityConfiguration) string {
+func describeConfigurations(configurations []api.SecurityConfiguration) string {
 	names := make([]string, 0, len(configurations))
 	for _, configuration := range configurations {
 		names = append(names, configuration.Name)
@@ -919,7 +844,7 @@ func describeConfigurations(configurations []orgSecurityConfiguration) string {
 }
 
 // describeFrozen appends the unfixable tail to a message, when there is one.
-func describeFrozen(frozen []orgSecurityConfiguration) string {
+func describeFrozen(frozen []api.SecurityConfiguration) string {
 	if len(frozen) == 0 {
 		return ""
 	}
@@ -957,14 +882,9 @@ const renovateAppSlug = "renovate"
 // carries no fix. A self-hosted Renovate is a legitimate exemption: declare it
 // in .lint-github.yaml.
 func (a *auditor) auditOrgInstalledApps() {
-	installations, outcome := listPages[orgAppInstallation](
-		a.ctx,
-		a.client,
-		"/installations?per_page=100",
-		"installations",
-	)
-	if outcome.err != nil || outcome.notFound {
-		a.unverifiable(orNotFound(outcome), checkOrgInstalledApps, checkOrgRenovateInstalled)
+	installations, err := a.client.read.Installations(a.ctx, a.owner)
+	if err != nil {
+		a.unverifiable(err, checkOrgInstalledApps, checkOrgRenovateInstalled)
 
 		return
 	}
@@ -1005,32 +925,20 @@ func (a *auditor) auditOrgInstalledApps() {
 
 // auditOrgWebhooks is the org twin of the repository webhook hygiene check.
 func (a *auditor) auditOrgWebhooks() {
-	var hooks []webhook
-
-	outcome := a.client.getJSONAllPages(a.ctx, "/hooks?per_page=100", &hooks)
-	if outcome.err != nil || outcome.notFound {
+	hooks, err := a.client.read.OrganizationHooks(a.ctx, a.owner)
+	if err != nil {
 		// Org webhooks live behind their own classic scope, which admin:org
 		// does not cover — and GitHub answers 404, not 403, without it.
-		if outcome.notFound {
-			a.unverifiable(errOrgHookScope, checkOrgWebhooks)
-
-			return
+		if absent(err) {
+			err = errOrgHookScope
 		}
 
-		a.unverifiable(outcome.err, checkOrgWebhooks)
+		a.unverifiable(err, checkOrgWebhooks)
 
 		return
 	}
 
-	var offenders []string
-
-	for _, hook := range hooks {
-		insecure := fmt.Sprintf("%v", hook.Config.InsecureSSL) != "0"
-		if !strings.HasPrefix(hook.Config.URL, "https://") || hook.Config.Secret == "" || insecure {
-			offenders = append(offenders, hook.Config.URL)
-		}
-	}
-
+	offenders := insecureHooks(hooks)
 	if len(offenders) > 0 {
 		a.flag(checkOrgWebhooks, StatusAdvisory,
 			strings.Join(offenders, listSeparator), "https + secret + TLS verification",
@@ -1046,9 +954,9 @@ func (a *auditor) auditOrgWebhooks() {
 // in a covered repository reads from a branch of its own, so any present is
 // an advisory naming the move (names only — the API never exposes values).
 func (a *auditor) auditOrgActionsSecrets() {
-	secrets, outcome := listPages[orgNamed](a.ctx, a.client, "/actions/secrets?per_page=100", "secrets")
-	if outcome.err != nil || outcome.notFound {
-		a.unverifiable(orNotFound(outcome), checkOrgActionsSecrets)
+	secrets, err := a.client.read.OrganizationSecrets(a.ctx, a.owner)
+	if err != nil {
+		a.unverifiable(err, checkOrgActionsSecrets)
 
 		return
 	}
@@ -1074,13 +982,9 @@ func (a *auditor) auditOrgActionsSecrets() {
 // auditOrgTeams inventories teams — management is deliberately out of scope
 // while the org is one person (peribolos territory, per the design).
 func (a *auditor) auditOrgTeams() {
-	var teams []struct {
-		Slug string `json:"slug"`
-	}
-
-	outcome := a.client.getJSONAllPages(a.ctx, "/teams?per_page=100", &teams)
-	if outcome.err != nil || outcome.notFound {
-		a.unverifiable(orNotFound(outcome), checkOrgTeams)
+	teams, err := a.client.read.OrganizationTeams(a.ctx, a.owner)
+	if err != nil {
+		a.unverifiable(err, checkOrgTeams)
 
 		return
 	}
@@ -1106,19 +1010,15 @@ func (a *auditor) auditOrgTeams() {
 // remembers making has nowhere to hide. The API is availability-gated; gated
 // reads report unverifiable, per the design.
 func (a *auditor) auditOrgPATGrants() {
-	var grants []struct {
-		Owner orgLogin `json:"owner"`
-	}
-
-	outcome := a.client.getJSONAllPages(a.ctx, "/personal-access-tokens?per_page=100", &grants)
-	if outcome.err != nil || outcome.notFound {
-		if outcome.notFound {
+	grants, err := a.client.read.PersonalAccessTokens(a.ctx, a.owner)
+	if err != nil {
+		if absent(err) {
 			a.unreadableByThisToken(errPATInventoryAppsOnly, checkOrgPATGrants)
 
 			return
 		}
 
-		a.unverifiable(outcome.err, checkOrgPATGrants)
+		a.unverifiable(err, checkOrgPATGrants)
 
 		return
 	}
@@ -1192,16 +1092,10 @@ func communityHealthLocations(file string) []string {
 // acts, and the repository's own compliance is enforced where it always is —
 // by `limen check` inside that repository.
 func (a *auditor) auditOrgCommunityHealth(org string) {
-	healthRepo := repoClient(org + "/.github")
-
-	var settings struct {
-		Private bool `json:"private"`
-	}
-
-	outcome := healthRepo.getJSON(a.ctx, "", &settings)
+	settings, err := a.client.read.Repository(a.ctx, org, healthRepoName)
 
 	switch {
-	case outcome.notFound:
+	case absent(err):
 		a.flag(
 			checkOrgCommunityHealthRepo,
 			StatusAdvisory,
@@ -1215,8 +1109,8 @@ func (a *auditor) auditOrgCommunityHealth(org string) {
 			"the canonical community-health set does not exist without the org .github repository", nil)
 
 		return
-	case outcome.err != nil:
-		a.unverifiable(outcome.err, checkOrgCommunityHealthRepo, checkOrgCommunityHealthSet)
+	case err != nil:
+		a.unverifiable(err, checkOrgCommunityHealthRepo, checkOrgCommunityHealthSet)
 
 		return
 	case settings.Private:
@@ -1235,7 +1129,7 @@ func (a *auditor) auditOrgCommunityHealth(org string) {
 		a.flag(checkOrgCommunityHealthRepo, StatusOK, "", "", "the org .github repository exists and is public", nil)
 	}
 
-	missing, err := a.communityHealthMissing(healthRepo)
+	missing, err := a.communityHealthMissing(org)
 	if err != nil {
 		a.unverifiable(err, checkOrgCommunityHealthSet)
 
@@ -1265,20 +1159,20 @@ func (a *auditor) auditOrgCommunityHealth(org string) {
 // communityHealthMissing is the canonical community-health files the org
 // .github repository lacks at every location GitHub resolves them from; the
 // first lookup that fails for a reason other than absence is the error.
-func (a *auditor) communityHealthMissing(healthRepo client) ([]string, error) {
+func (a *auditor) communityHealthMissing(org string) ([]string, error) {
 	var missing []string
 
 	for _, file := range communityHealthFiles() {
 		found := false
 
 		for _, location := range communityHealthLocations(file) {
-			fileOutcome := healthRepo.api(a.ctx, "GET", "/contents/"+location, nil)
-			if fileOutcome.notFound {
+			_, err := a.client.read.File(a.ctx, org, healthRepoName, location, "")
+			if absent(err) {
 				continue
 			}
 
-			if fileOutcome.err != nil {
-				return nil, fileOutcome.err
+			if err != nil {
+				return nil, err //nolint:wrapcheck // the client's error names the call.
 			}
 
 			found = true

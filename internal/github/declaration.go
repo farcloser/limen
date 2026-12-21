@@ -2,10 +2,11 @@ package github
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
+
+	api "go.farcloser.world/fragglerock/github"
 
 	"github.com/farcloser/limen/internal/repository"
 )
@@ -24,8 +25,8 @@ const checkHomepage = "homepage"
 // declarationFile reads the repository's declaration from its default
 // branch, and whether there is one.
 func (a *auditor) declarationFile() ([]byte, bool, error) {
-	data, err := a.fileContent("/contents/" + repository.File)
-	if errors.Is(err, errEndpointNotFound) {
+	data, err := a.fileContent(repository.File)
+	if absent(err) {
 		return nil, false, nil
 	}
 
@@ -38,7 +39,7 @@ func (a *auditor) declarationFile() ([]byte, bool, error) {
 
 // auditDeclaration holds the repository's description, homepage and topics
 // to what it declares.
-func (a *auditor) auditDeclaration(settings repoSettings) {
+func (a *auditor) auditDeclaration(settings *api.Repository) {
 	data, found, err := a.declarationFile()
 	if err != nil {
 		a.unverifiable(err, checkDescription, checkHomepage, checkTopics)
@@ -64,14 +65,16 @@ func (a *auditor) auditDeclaration(settings repoSettings) {
 		return
 	}
 
-	a.auditDeclaredText(checkDescription, "description", settings.Description, declared.Description)
-	a.auditDeclaredText(checkHomepage, "homepage", settings.Homepage, declared.Homepage)
+	a.auditDeclaredText(checkDescription, "description", settings.Description, declared.Description,
+		func(patch *settingsPatch) { patch.repository.Description = new(declared.Description) })
+	a.auditDeclaredText(checkHomepage, "homepage", settings.Homepage, declared.Homepage,
+		func(patch *settingsPatch) { patch.repository.Homepage = new(declared.Homepage) })
 	a.auditDeclaredTopics(settings, declared.Topics)
 }
 
 // auditUndeclared judges a repository that declares nothing: that it has a
 // description, and topics when it is public.
-func (a *auditor) auditUndeclared(settings repoSettings) {
+func (a *auditor) auditUndeclared(settings *api.Repository) {
 	if strings.TrimSpace(settings.Description) == "" {
 		a.flag(checkDescription, StatusAdvisory, "(empty)", "non-empty",
 			"the repository has no description: declare one in "+repository.File+" (content is human work)", nil)
@@ -82,17 +85,20 @@ func (a *auditor) auditUndeclared(settings repoSettings) {
 	a.flag(checkHomepage, StatusOK, "", "", "no "+repository.File+": the homepage is not judged", nil)
 
 	if !settings.Private && len(settings.Topics) == 0 {
-		a.flag(checkTopics, StatusAdvisory, "(none)", "at least one",
+		a.flag(checkTopics, StatusAdvisory, noValue, "at least one",
 			"public repositories should carry topics for discoverability: declare them in "+repository.File, nil)
 	} else {
 		a.flag(checkTopics, StatusOK, "", "", "topics present (or repository is private)", nil)
 	}
 }
 
+// noValue is how a finding prints a value that is absent.
+const noValue = "(none)"
+
 // shown is a value as a finding prints it, an absent one said.
 func shown(value string) string {
 	if value == "" {
-		return "(none)"
+		return noValue
 	}
 
 	return value
@@ -101,7 +107,7 @@ func shown(value string) string {
 // auditDeclaredText compares one field of the repository object with its
 // declaration; the fix rides the consolidated settings PATCH. An empty
 // declared value clears the field: GitHub takes "" for none.
-func (a *auditor) auditDeclaredText(check, field, live, declared string) {
+func (a *auditor) auditDeclaredText(check, field, live, declared string, stage func(*settingsPatch)) {
 	if live == declared {
 		a.flag(check, StatusOK, "", "", "the "+field+" is the one "+repository.File+" declares", nil)
 
@@ -110,13 +116,13 @@ func (a *auditor) auditDeclaredText(check, field, live, declared string) {
 
 	a.flag(check, StatusFail, shown(live), shown(declared),
 		"the "+field+" is not the one "+repository.File+" declares",
-		a.patchSettings(check, fmt.Sprintf("%s: %q → %q", field, live, declared), map[string]any{field: declared}))
+		a.patchSettings(check, fmt.Sprintf("%s: %q → %q", field, live, declared), stage))
 }
 
 // auditDeclaredTopics compares the repository's topics with the declared
 // ones, as sets. A public repository that declares none is an advisory, not
 // a difference: the list to write is the repository's to choose.
-func (a *auditor) auditDeclaredTopics(settings repoSettings, declared []string) {
+func (a *auditor) auditDeclaredTopics(settings *api.Repository, declared []string) {
 	if !settings.Private && len(declared) == 0 {
 		a.flag(checkTopics, StatusAdvisory, "(none declared)", "at least one",
 			"public repositories should carry topics for discoverability: "+repository.File+" declares none", nil)
@@ -134,16 +140,15 @@ func (a *auditor) auditDeclaredTopics(settings repoSettings, declared []string) 
 	}
 
 	current, desired := shown(strings.Join(live, " ")), shown(strings.Join(declared, " "))
-	// Never nil: GitHub refuses a null list, and an empty one clears the topics.
-	names := append([]string{}, declared...)
+	names := slices.Clone(declared)
 
 	a.flag(checkTopics, StatusFail, current, desired,
 		"the topics are not the ones "+repository.File+" declares",
 		&Change{
 			Check:   checkTopics,
 			Summary: "topics: " + current + " → " + desired,
-			apply: func(ctx context.Context, apiClient client) error {
-				return apiClient.writeJSON(ctx, "PUT", "/topics", map[string]any{"names": names})
+			apply: func(ctx context.Context, target client) error {
+				return target.write.ReplaceTopics(ctx, target.owner, target.repo, names)
 			},
 		})
 }

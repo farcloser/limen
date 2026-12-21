@@ -21,6 +21,8 @@ import (
 	"errors"
 	"slices"
 	"strings"
+
+	api "go.farcloser.world/fragglerock/github"
 )
 
 const (
@@ -34,10 +36,9 @@ const (
 	roleWrite    = "write"
 	roleMaintain = "maintain"
 	roleAdmin    = "admin"
-	// teamsListPath lists an organization's teams, or a repository's team
-	// grants; teamPath is the prefix of one team's resources.
-	teamsListPath = "/teams?per_page=100"
-	teamPath      = "/teams/"
+	// teamPath is the prefix of one team's resources, as a printed command
+	// names them.
+	teamPath = "/teams/"
 )
 
 var (
@@ -48,38 +49,6 @@ var (
 		"reading the organization's teams needs an org-scoped token (GitHub answers 404 without)",
 	)
 )
-
-// teamSummary is the subset of a team object the audit reads.
-type teamSummary struct {
-	Slug string `json:"slug"`
-}
-
-// repoTeamGrant is one entry of GET /repos/{o}/{r}/teams: a team and the
-// permission it holds on the repository.
-type repoTeamGrant struct {
-	Slug       string `json:"slug"`
-	Permission string `json:"permission"`
-}
-
-// teamRepoGrant is one entry of GET /orgs/{o}/teams/{t}/repos. The team's
-// role is role_name: the entry's permissions object is the caller's own
-// access to the repository, so an owner auditing reads admin on every one of
-// them, whatever the team holds.
-type teamRepoGrant struct {
-	Name     string `json:"name"`
-	RoleName string `json:"role_name"`
-}
-
-// orgRepo is the subset of GET /orgs/{o}/repos the audit reads.
-type orgRepo struct {
-	Name     string `json:"name"`
-	Archived bool   `json:"archived"`
-}
-
-// teamMember is one entry of GET /orgs/{o}/teams/{t}/members.
-type teamMember struct {
-	Login string `json:"login"`
-}
 
 // grantsWrite reports whether a team-repository permission name includes
 // push: GitHub's roles nest, so maintain and admin carry write as well.
@@ -129,53 +98,42 @@ func teamMissingMessage(owner string) string {
 // The list, not the team endpoint: both answer 404 to a token that cannot see
 // teams at all, and only the list separates "no such team" from "cannot tell"
 // — an unreadable list is unverifiable, a readable one without the team is a
-// finding. found is meaningful only when outcome carries neither error nor
-// notFound.
-func findAgentsTeam(ctx context.Context, org client) (found bool, outcome apiOutcome) {
-	var teams []teamSummary
-
-	outcome = org.getJSONAllPages(ctx, teamsListPath, &teams)
-	if outcome.err != nil || outcome.notFound {
-		return false, outcome
+// finding. found is meaningful only when there is no error.
+func findAgentsTeam(ctx context.Context, target client) (bool, error) {
+	teams, err := target.read.OrganizationTeams(ctx, target.owner)
+	if absent(err) {
+		return false, errOrgTeamsScope
 	}
 
-	for _, team := range teams {
-		if team.Slug == agentsTeamSlug {
-			return true, outcome
-		}
+	if err != nil {
+		return false, err //nolint:wrapcheck // the client's error names the call.
 	}
 
-	return false, outcome
+	return slices.ContainsFunc(teams, func(team api.Team) bool { return team.Slug == agentsTeamSlug }), nil
 }
 
 // auditAgentsTeam asserts the agents team holds write on the repository. An
 // owner that is a user account has no teams: not applicable, ok.
 func (a *auditor) auditAgentsTeam(owner, name string) {
-	org := orgClient(owner)
-
-	probe := org.api(a.ctx, "GET", "", nil)
+	_, err := a.client.read.Organization(a.ctx, owner)
 
 	switch {
-	case probe.notFound:
+	case absent(err):
 		a.flag(checkAgentsTeam, StatusOK, "", "",
 			"not applicable: the owner is a user account, which has no teams", nil)
 
 		return
-	case probe.err != nil:
-		a.unverifiable(probe.err, checkAgentsTeam)
+	case err != nil:
+		a.unverifiable(err, checkAgentsTeam)
 
 		return
 	}
 
-	found, outcome := findAgentsTeam(a.ctx, org)
+	found, err := findAgentsTeam(a.ctx, a.client)
 
 	switch {
-	case outcome.err != nil:
-		a.unverifiable(outcome.err, checkAgentsTeam)
-
-		return
-	case outcome.notFound:
-		a.unverifiable(errOrgTeamsScope, checkAgentsTeam)
+	case err != nil:
+		a.unverifiable(err, checkAgentsTeam)
 
 		return
 	case !found:
@@ -185,17 +143,15 @@ func (a *auditor) auditAgentsTeam(owner, name string) {
 		return
 	}
 
-	var grants []repoTeamGrant
-
-	outcome = a.client.getJSONAllPages(a.ctx, teamsListPath, &grants)
+	grants, err := a.client.read.Teams(a.ctx, owner, name)
 
 	switch {
-	case outcome.err != nil:
-		a.unverifiable(outcome.err, checkAgentsTeam)
+	case absent(err):
+		a.unverifiable(errTeamGrantsScope, checkAgentsTeam)
 
 		return
-	case outcome.notFound:
-		a.unverifiable(errTeamGrantsScope, checkAgentsTeam)
+	case err != nil:
+		a.unverifiable(err, checkAgentsTeam)
 
 		return
 	}
@@ -223,9 +179,8 @@ func (a *auditor) auditAgentsTeam(owner, name string) {
 		&Change{
 			Check:   checkAgentsTeam,
 			Summary: agentsTeamSlug + " team: " + current + " → " + teamPermissionPush,
-			apply: func(ctx context.Context, _ client) error {
-				return org.writeJSON(ctx, "PUT", teamGrantPath(owner, name),
-					map[string]string{"permission": teamPermissionPush})
+			apply: func(ctx context.Context, target client) error {
+				return target.write.SetTeamRepository(ctx, owner, agentsTeamSlug, owner, name, teamPermissionPush)
 			},
 		})
 }
@@ -236,15 +191,11 @@ func (a *auditor) auditAgentsTeam(owner, name string) {
 // without the grant. Archived repositories are skipped: GitHub refuses
 // permission changes on them, and nothing is contributed to them anyway.
 func (a *auditor) auditOrgAgentsTeam(org string) {
-	found, outcome := findAgentsTeam(a.ctx, a.client)
+	found, err := findAgentsTeam(a.ctx, a.client)
 
 	switch {
-	case outcome.err != nil:
-		a.unverifiable(outcome.err, checkOrgAgentsTeam)
-
-		return
-	case outcome.notFound:
-		a.unverifiable(errOrgTeamsScope, checkOrgAgentsTeam)
+	case err != nil:
+		a.unverifiable(err, checkOrgAgentsTeam)
 
 		return
 	case !found:
@@ -254,28 +205,27 @@ func (a *auditor) auditOrgAgentsTeam(org string) {
 		return
 	}
 
-	var (
-		members []teamMember
-		granted []teamRepoGrant
-		repos   []orgRepo
-	)
+	members, err := a.client.read.TeamMembers(a.ctx, org, agentsTeamSlug)
+	if err != nil {
+		a.unverifiable(err, checkOrgAgentsTeam)
 
-	pages := []struct {
-		path string
-		into any
-	}{
-		{teamPath + agentsTeamSlug + "/members?per_page=100", &members},
-		{teamPath + agentsTeamSlug + "/repos?per_page=100", &granted},
-		{"/repos?per_page=100&type=all", &repos},
+		return
 	}
 
-	for _, page := range pages {
-		outcome = a.client.getJSONAllPages(a.ctx, page.path, page.into)
-		if outcome.err != nil || outcome.notFound {
-			a.unverifiable(orNotFound(outcome), checkOrgAgentsTeam)
+	// The team's role is the entry's role_name: its permissions object is the
+	// caller's own access to the repository.
+	granted, err := a.client.read.TeamRepositories(a.ctx, org, agentsTeamSlug)
+	if err != nil {
+		a.unverifiable(err, checkOrgAgentsTeam)
 
-			return
-		}
+		return
+	}
+
+	repos, err := a.client.read.OrganizationRepositories(a.ctx, org)
+	if err != nil {
+		a.unverifiable(err, checkOrgAgentsTeam)
+
+		return
 	}
 
 	missing := reposWithoutWrite(granted, repos)
@@ -298,11 +248,11 @@ func (a *auditor) auditOrgAgentsTeam(org string) {
 					missing,
 					listSeparator,
 				),
-				apply: func(ctx context.Context, c client) error {
+				apply: func(ctx context.Context, target client) error {
 					for _, name := range missing {
-						if err := c.writeJSON(ctx, "PUT", teamGrantPath(org, name),
-							map[string]string{"permission": teamPermissionPush}); err != nil {
-							return err
+						err := target.write.SetTeamRepository(ctx, org, agentsTeamSlug, org, name, teamPermissionPush)
+						if err != nil {
+							return err //nolint:wrapcheck // the client's error names the call.
 						}
 					}
 
@@ -320,7 +270,7 @@ func (a *auditor) auditOrgAgentsTeam(org string) {
 
 // reposWithoutWrite is every live repository the grants give no write on,
 // sorted: write, maintain or admin all count as write.
-func reposWithoutWrite(granted []teamRepoGrant, repos []orgRepo) []string {
+func reposWithoutWrite(granted []api.TeamRepository, repos []api.Repository) []string {
 	writable := map[string]bool{}
 
 	for _, grant := range granted {

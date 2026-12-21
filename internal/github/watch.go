@@ -2,10 +2,9 @@ package github
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"fmt"
-	"net/http"
+
+	api "go.farcloser.world/fragglerock/github"
 )
 
 // Watching is a per-account setting GitHub keeps per repository, with no
@@ -19,12 +18,6 @@ import (
 var ErrNoNotificationsScope = errors.New(
 	"GitHub answers 404: the token lacks the notifications scope (gh auth refresh -h github.com -s notifications)",
 )
-
-// subscription is GET /repos/{owner}/{repo}/subscription.
-type subscription struct {
-	Subscribed bool `json:"subscribed"`
-	Ignored    bool `json:"ignored"`
-}
 
 // WatchStep is what a run does in one repository, or why it does nothing.
 type WatchStep struct {
@@ -53,22 +46,10 @@ func (s WatchStep) Apply(ctx context.Context) error {
 
 // AuthenticatedUser is the login of the account the token belongs to: the
 // one a watch subscribes.
-func AuthenticatedUser(ctx context.Context) (string, error) {
-	outcome := request(ctx, methodGet, "user", nil)
-
-	switch {
-	case outcome.err != nil:
-		return "", outcome.err
-	case outcome.notFound:
-		return "", fmt.Errorf("GET user: %w", errEndpointNotFound)
-	}
-
-	var user struct {
-		Login string `json:"login"`
-	}
-
-	if err := json.Unmarshal(outcome.body, &user); err != nil {
-		return "", fmt.Errorf("GET user: decoding response: %w", err)
+func (c *Connection) AuthenticatedUser(ctx context.Context) (string, error) {
+	user, err := c.read.AuthenticatedUser(ctx)
+	if err != nil {
+		return "", err //nolint:wrapcheck // the client's error names the call.
 	}
 
 	return user.Login, nil
@@ -78,45 +59,41 @@ func AuthenticatedUser(ctx context.Context) (string, error) {
 // one step per repository, in the order given. Nothing is written. A
 // repository the account ignores is left ignored: that is a choice someone
 // made, where no subscription at all is only GitHub's default.
-func PlanWatch(ctx context.Context, repos []string) []WatchStep {
+func (c *Connection) PlanWatch(ctx context.Context, repos []string) []WatchStep {
 	steps := make([]WatchStep, 0, len(repos))
 
 	for _, repo := range repos {
-		steps = append(steps, subscriptionStep(ctx, repo))
+		steps = append(steps, c.subscriptionStep(ctx, repo))
 	}
 
 	return steps
 }
 
 // subscriptionStep judges one repository.
-func subscriptionStep(ctx context.Context, repo string) WatchStep {
+func (c *Connection) subscriptionStep(ctx context.Context, repo string) WatchStep {
 	step := WatchStep{Repo: repo}
-	api := repoClient(repo)
+	target := c.repository(repo)
 
-	var current subscription
-
-	// A 404 is the answer for a repository the account does not subscribe to.
-	outcome := api.getJSON(ctx, "/subscription", &current)
+	// A repository the account does not subscribe to answers with neither.
+	current, err := target.read.Subscription(ctx, target.owner, target.repo)
 
 	switch {
-	case outcome.err != nil:
-		step.Err = outcome.err
-	case !outcome.notFound && current.Ignored:
+	case err != nil:
+		step.Err = err
+	case current.Ignored:
 		step.Summary = "ignored: left as it is"
-	case !outcome.notFound && current.Subscribed:
+	case current.Subscribed:
 		step.Watched = true
 		step.Summary = "watched"
 	default:
 		step.Summary = "watch"
 		step.apply = func(ctx context.Context) error {
-			payload := map[string]bool{"subscribed": true, "ignored": false}
-
-			err := api.writeJSON(ctx, http.MethodPut, "/subscription", payload)
-			if errors.Is(err, errEndpointNotFound) {
+			err := target.write.SetSubscription(ctx, target.owner, target.repo, api.Subscription{Subscribed: true})
+			if absent(err) {
 				return ErrNoNotificationsScope
 			}
 
-			return err
+			return err //nolint:wrapcheck // the client's error names the call.
 		}
 	}
 

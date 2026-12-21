@@ -49,7 +49,7 @@ func TestAutoMergePrivateWarnsUpFront(t *testing.T) { //nolint:paralleltest // s
 	}
 	stubGH(t, responses)
 
-	findings, _ := github.Audit(t.Context(), testRepo, nil)
+	findings, _ := connect(t).Audit(t.Context(), testRepo, nil)
 
 	finding, found := findingByCheck(findings, "auto-merge")
 	if !found || finding.Status != github.StatusFail {
@@ -66,7 +66,7 @@ func TestAutoMergePrivateWarnsUpFront(t *testing.T) { //nolint:paralleltest // s
 	}
 	stubGH(t, responses)
 
-	findings, _ = github.Audit(t.Context(), testRepo, nil)
+	findings, _ = connect(t).Audit(t.Context(), testRepo, nil)
 
 	if finding, _ := findingByCheck(findings, "auto-merge"); strings.Contains(finding.Message, "plan") {
 		t.Errorf("a public repository is not plan-gated, got %q", finding.Message)
@@ -101,7 +101,7 @@ func TestAutoMergeNotPlannedOnFreePrivate(t *testing.T) { //nolint:paralleltest 
 		responses["PATCH repos/test/repo"] = stubResponse{}
 		logPath := stubGH(t, responses)
 
-		findings, changes := github.Audit(t.Context(), testRepo, nil)
+		findings, changes := connect(t).Audit(t.Context(), testRepo, nil)
 
 		finding, _ := findingByCheck(findings, "auto-merge")
 		if finding.Status != github.StatusFail {

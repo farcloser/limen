@@ -2,20 +2,19 @@ package github
 
 import (
 	"context"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"maps"
-	"net/url"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+
+	api "go.farcloser.world/fragglerock/github"
 )
 
 // Static errors (err113: no dynamic error comparisons).
 var (
-	errEndpointNotFound  = errors.New("endpoint not found")
 	errNoRepo            = errors.New("no repository given and none could be inferred from git")
 	errVisibilityUnknown = errors.New(
 		"repository visibility could not be determined (the repository object was unreadable)",
@@ -131,63 +130,26 @@ const (
 	allowedActionsLocal   = "local_only"
 	limenRepository       = "farcloser/limen"
 	limenOwner            = "farcloser"
-	selectedActionsPath   = "/actions/permissions/selected-actions"
 	// limenWorkflowsPattern names limen's reusable workflows, which every
 	// repository's lanes are called from, in an allowlist's syntax.
-	limenWorkflowsPattern = "farcloser/limen/.github/workflows/*@*"
-	approvalWeakest       = "first_time_contributors_new_to_github"
-	approvalBaseline      = "first_time_contributors"
-	accessLevelNone       = "none"
-	scanStateConfigured   = "configured"
-	decimalBase           = 10
-	jsonTypeKey           = "type"
-	jsonNameKey           = "name"
-	jsonStatusKey         = "status"
-	jsonRulesKey          = "rules"
-	jsonParametersKey     = "parameters"
-	rulePullRequest       = "pull_request"
-	ruleRequiredChecks    = "required_status_checks"
-	ruleRequiredSigs      = "required_signatures"
-	ruleDeletion          = "deletion"
-	ruleLinearHistory     = "required_linear_history"
-	listSeparator         = ", "
-	repositoryAdminRoleID = 5 // GitHub's fixed id for the repository "admin" role, used in ruleset bypass lists.
+	limenWorkflowsPattern  = "farcloser/limen/.github/workflows/*@*"
+	approvalWeakest        = "first_time_contributors_new_to_github"
+	approvalBaseline       = "first_time_contributors"
+	accessLevelNone        = "none"
+	scanStateConfigured    = "configured"
+	allowedActionsSelected = "selected"
+	decimalBase            = 10
+	rulePullRequest        = "pull_request"
+	ruleRequiredChecks     = "required_status_checks"
+	ruleRequiredSigs       = "required_signatures"
+	ruleDeletion           = "deletion"
+	ruleLinearHistory      = "required_linear_history"
+	listSeparator          = ", "
+	repositoryAdminRoleID  = 5 // GitHub's fixed id for the repository "admin" role, used in ruleset bypass lists.
 )
 
-// repoSettings is the subset of the repository object the audit reads.
-type repoSettings struct {
-	SecurityAndAnalysis      *securityAndAnalysis `json:"security_and_analysis"`
-	DefaultBranch            string               `json:"default_branch"`
-	Description              string               `json:"description"`
-	Homepage                 string               `json:"homepage"`
-	SquashMergeCommitTitle   string               `json:"squash_merge_commit_title"`
-	SquashMergeCommitMessage string               `json:"squash_merge_commit_message"`
-	Topics                   []string             `json:"topics"`
-	Private                  bool                 `json:"private"`
-	HasIssues                bool                 `json:"has_issues"`
-	HasWiki                  bool                 `json:"has_wiki"`
-	HasProjects              bool                 `json:"has_projects"`
-	HasDiscussions           bool                 `json:"has_discussions"`
-	AllowMergeCommit         bool                 `json:"allow_merge_commit"`
-	AllowSquashMerge         bool                 `json:"allow_squash_merge"`
-	AllowRebaseMerge         bool                 `json:"allow_rebase_merge"`
-	AllowAutoMerge           bool                 `json:"allow_auto_merge"`
-	AllowUpdateBranch        bool                 `json:"allow_update_branch"`
-	AllowForking             bool                 `json:"allow_forking"`
-	DeleteBranchOnMerge      bool                 `json:"delete_branch_on_merge"`
-	WebCommitSignoffRequired bool                 `json:"web_commit_signoff_required"`
-}
-
-type securityAndAnalysis struct {
-	SecretScanning               *featureStatus `json:"secret_scanning"`
-	SecretScanningPushProtection *featureStatus `json:"secret_scanning_push_protection"`
-}
-
-type featureStatus struct {
-	Status string `json:"status"`
-}
-
-func (s *featureStatus) enabled() bool { return s != nil && s.Status == enabledValue }
+// enabled reports whether a feature of the repository's security block is on.
+func enabled(feature *api.Feature) bool { return feature != nil && feature.Status == enabledValue }
 
 // optInChecks are baseline-optional: their presence in the override file is a
 // project opting INTO the requirement (a stricter floor), never an exemption —
@@ -203,7 +165,7 @@ type auditor struct {
 	client        client
 	owner         string
 	overrides     map[string]string
-	settingsPatch map[string]any
+	settingsPatch settingsPatch
 	findings      []Finding
 	changes       []Change
 	// private/privateKnown carry the repository's visibility from
@@ -223,15 +185,14 @@ type auditor struct {
 // Audit checks the repository's settings against the baseline. overrides maps
 // exempted check identifiers to their reasons (see LoadOverrides). It returns
 // the findings and the changes a fix run would apply.
-func Audit(ctx context.Context, repo string, overrides map[string]string) ([]Finding, []Change) {
+func (c *Connection) Audit(ctx context.Context, repo string, overrides map[string]string) ([]Finding, []Change) {
 	owner, name, _ := strings.Cut(repo, "/")
 
 	aud := &auditor{
-		ctx:           ctx,
-		client:        repoClient(repo),
-		owner:         owner,
-		overrides:     overrides,
-		settingsPatch: map[string]any{},
+		ctx:       ctx,
+		client:    c.repository(repo),
+		owner:     owner,
+		overrides: overrides,
 	}
 
 	aud.auditRepoObject()
@@ -281,7 +242,12 @@ func (a *auditor) flag(check string, status Status, current, desired, message st
 		// exempted check returned above without planning, so its fields never
 		// reach the payload another change carries.
 		fix.client = a.client
-		maps.Copy(a.settingsPatch, fix.fields)
+
+		if fix.settings != nil {
+			fix.settings(&a.settingsPatch)
+			a.settingsPatch.staged = true
+		}
+
 		a.changes = append(a.changes, *fix)
 	}
 }
@@ -333,6 +299,16 @@ func (a *auditor) unreadableByThisToken(err error, check string) {
 	})
 }
 
+// settingsPatch is the consolidated PATCH against the audited target object:
+// the repository's fields when the audit is of a repository, the
+// organization's when it is of one.
+type settingsPatch struct {
+	repository   api.RepositoryChange
+	organization api.OrganizationChange
+	// staged says a planned change put a field in.
+	staged bool
+}
+
 // patchSettings describes one field of the consolidated PATCH against the
 // audited target object (the repository or the organization) and returns the
 // change entry carrying it. The fields ride ON the change and are staged into
@@ -340,32 +316,37 @@ func (a *auditor) unreadableByThisToken(err error, check string) {
 // them here — at argument-evaluation time, before flag() has ruled on
 // exemption — once let an override-exempted setting apply anyway, unshown,
 // inside the consolidated PATCH some other failing check triggered.
-func (*auditor) patchSettings(check, summary string, fields map[string]any) *Change {
+func (*auditor) patchSettings(check, summary string, stage func(*settingsPatch)) *Change {
 	// The apply is a no-op: flushSettingsPatch emits one consolidated change for
 	// every staged field, so per-field entries only carry the summary.
-	return &Change{Check: check, Summary: summary, apply: nil, fields: fields}
+	return &Change{Check: check, Summary: summary, apply: nil, settings: stage}
 }
 
 // flushSettingsPatch replaces the per-field no-op applies with one consolidated
 // PATCH covering every staged repository field.
 func (a *auditor) flushSettingsPatch() {
-	if len(a.settingsPatch) == 0 {
+	if !a.settingsPatch.staged {
 		return
 	}
 
-	payload := a.settingsPatch
+	payload, sent := a.settingsPatch, false
+
 	for i := range a.changes {
 		if a.changes[i].apply == nil {
-			a.changes[i].apply = func(ctx context.Context, apiClient client) error {
-				if payload == nil {
-					return nil
-				}
+			a.changes[i].apply = func(ctx context.Context, target client) error {
 				// The first consolidated change applies every staged field;
 				// the rest become no-ops.
-				fields := payload
-				payload = nil
+				if sent {
+					return nil
+				}
 
-				return apiClient.writeJSON(ctx, "PATCH", "", fields)
+				sent = true
+
+				if target.repo == "" {
+					return target.write.UpdateOrganization(ctx, target.owner, payload.organization)
+				}
+
+				return target.write.UpdateRepository(ctx, target.owner, target.repo, payload.repository)
 			}
 		}
 	}
@@ -376,16 +357,9 @@ const boolTrue, boolFalse = "true", "false"
 // auditRepoObject covers every check answered by GET /repos/{owner}/{repo}:
 // merge and branch workflow (R3), features and metadata (R5), and the
 // security_and_analysis block of R1.
-func (a *auditor) auditRepoObject() { //nolint:gocognit // a linear catalog of independent checks, one block each.
-	var settings repoSettings
-
-	outcome := a.client.getJSON(a.ctx, "", &settings)
-	if outcome.err != nil || outcome.notFound {
-		err := outcome.err
-		if err == nil {
-			err = errEndpointNotFound
-		}
-
+func (a *auditor) auditRepoObject() {
+	settings, err := a.client.read.Repository(a.ctx, a.client.owner, a.client.repo)
+	if err != nil {
 		a.unverifiable(err,
 			checkMergeMethods, checkSquashDefaults, checkDeleteBranchOnMerge, checkAutoMerge,
 			checkUpdateBranch, checkDefaultBranch, checkWebCommitSignoff, checkDescription, checkHomepage,
@@ -406,17 +380,17 @@ func (a *auditor) auditRepoObject() { //nolint:gocognit // a linear catalog of i
 	// only method that lands a pull request's commits AND their signatures
 	// intact (see canonicalMainRuleset). Enabled, not mandated: which method
 	// suits a given pull request is the merger's call.
-	if !settings.AllowMergeCommit || !settings.AllowSquashMerge || !settings.AllowRebaseMerge {
+	if !on(settings.AllowMergeCommit) || !on(settings.AllowSquashMerge) || !on(settings.AllowRebaseMerge) {
 		current := fmt.Sprintf("merge=%s squash=%s rebase=%s",
-			strconv.FormatBool(settings.AllowMergeCommit), strconv.FormatBool(settings.AllowSquashMerge),
-			strconv.FormatBool(settings.AllowRebaseMerge))
+			strconv.FormatBool(on(settings.AllowMergeCommit)), strconv.FormatBool(on(settings.AllowSquashMerge)),
+			strconv.FormatBool(on(settings.AllowRebaseMerge)))
 		a.flag(checkMergeMethods, StatusFail, current, "merge=true squash=true rebase=true",
 			"all merge methods must be enabled; merge commits are the only ones that preserve signatures",
 			a.patchSettings(checkMergeMethods, "merge methods: "+current+" → merge=true squash=true rebase=true",
-				map[string]any{
-					"allow_merge_commit": true,
-					"allow_squash_merge": true,
-					"allow_rebase_merge": true,
+				func(patch *settingsPatch) {
+					patch.repository.AllowMergeCommit = new(true)
+					patch.repository.AllowSquashMerge = new(true)
+					patch.repository.AllowRebaseMerge = new(true)
 				}))
 	} else {
 		a.flag(checkMergeMethods, StatusOK, "", "", "all merge methods enabled", nil)
@@ -428,9 +402,9 @@ func (a *auditor) auditRepoObject() { //nolint:gocognit // a linear catalog of i
 		a.flag(checkSquashDefaults, StatusFail, current, baselineSquashTitle+"/"+baselineSquashMessage,
 			"squash commits must default to the pull request title and body",
 			a.patchSettings(checkSquashDefaults, "squash commit defaults: "+current+" → PR title/body",
-				map[string]any{
-					"squash_merge_commit_title":   baselineSquashTitle,
-					"squash_merge_commit_message": baselineSquashMessage,
+				func(patch *settingsPatch) {
+					patch.repository.SquashMergeCommitTitle = new(baselineSquashTitle)
+					patch.repository.SquashMergeCommitMessage = new(baselineSquashMessage)
 				}))
 	} else {
 		a.flag(checkSquashDefaults, StatusOK, "", "", "squash commits default to the pull request title and body", nil)
@@ -438,33 +412,33 @@ func (a *auditor) auditRepoObject() { //nolint:gocognit // a linear catalog of i
 
 	a.flagToggle(toggle{
 		check:       checkDeleteBranchOnMerge,
-		compliant:   settings.DeleteBranchOnMerge,
+		compliant:   on(settings.DeleteBranchOnMerge),
 		failMessage: "merged branches must be deleted automatically",
 		okMessage:   "merged branches are deleted automatically",
-		fields:      map[string]any{"delete_branch_on_merge": true},
+		stage:       func(patch *settingsPatch) { patch.repository.DeleteBranchOnMerge = new(true) },
 	})
 
 	// Not planned when the plan is known to drop it: a planned write that
 	// GitHub accepts and ignores reports "→ compliant" for a fix that cannot
 	// take, and the re-audit then contradicts the plan (see ineffective.go).
-	if settings.Private && !settings.AllowAutoMerge && a.ownerPlanFree() {
+	if settings.Private && !on(settings.AllowAutoMerge) && a.ownerPlanFree() {
 		a.flag(checkAutoMerge, StatusFail, boolFalse, boolTrue, autoMergeUnavailableMessage, nil)
 	} else {
 		a.flagToggle(toggle{
 			check:       checkAutoMerge,
-			compliant:   settings.AllowAutoMerge,
+			compliant:   on(settings.AllowAutoMerge),
 			failMessage: autoMergeFailMessage(settings),
 			okMessage:   "auto-merge is allowed",
-			fields:      map[string]any{"allow_auto_merge": true},
+			stage:       func(patch *settingsPatch) { patch.repository.AllowAutoMerge = new(true) },
 		})
 	}
 
 	a.flagToggle(toggle{
 		check:       checkUpdateBranch,
-		compliant:   settings.AllowUpdateBranch,
+		compliant:   on(settings.AllowUpdateBranch),
 		failMessage: "update-branch suggestions must be enabled",
 		okMessage:   "update-branch suggestions are enabled",
-		fields:      map[string]any{"allow_update_branch": true},
+		stage:       func(patch *settingsPatch) { patch.repository.AllowUpdateBranch = new(true) },
 	})
 
 	a.auditDefaultBranch(settings.DefaultBranch)
@@ -474,7 +448,7 @@ func (a *auditor) auditRepoObject() { //nolint:gocognit // a linear catalog of i
 		compliant:   settings.WebCommitSignoffRequired,
 		failMessage: "web commits must require sign-off (DCO holds for UI edits too)",
 		okMessage:   "web commits require sign-off",
-		fields:      map[string]any{"web_commit_signoff_required": true},
+		stage:       func(patch *settingsPatch) { patch.repository.WebCommitSignoffRequired = new(true) },
 	})
 
 	// R5 — features & metadata.
@@ -490,7 +464,7 @@ func (a *auditor) auditRepoObject() { //nolint:gocognit // a linear catalog of i
 		compliant:   settings.HasIssues,
 		failMessage: "issues must be on (the tracker; the org-wide issue forms and SUPPORT.md assume it)",
 		okMessage:   "issues are on",
-		fields:      map[string]any{"has_issues": true},
+		stage:       func(patch *settingsPatch) { patch.repository.HasIssues = new(true) },
 	})
 
 	a.flagToggle(toggle{
@@ -498,7 +472,7 @@ func (a *auditor) auditRepoObject() { //nolint:gocognit // a linear catalog of i
 		compliant:   !settings.HasWiki,
 		failMessage: "the wiki must be off (documentation lives in the repository)",
 		okMessage:   "wiki is off",
-		fields:      map[string]any{"has_wiki": false},
+		stage:       func(patch *settingsPatch) { patch.repository.HasWiki = new(false) },
 	})
 
 	a.flagToggle(toggle{
@@ -506,7 +480,7 @@ func (a *auditor) auditRepoObject() { //nolint:gocognit // a linear catalog of i
 		compliant:   !settings.HasProjects,
 		failMessage: "projects must be off unless deliberately used",
 		okMessage:   "projects are off",
-		fields:      map[string]any{"has_projects": false},
+		stage:       func(patch *settingsPatch) { patch.repository.HasProjects = new(false) },
 	})
 
 	a.flagToggle(toggle{
@@ -514,14 +488,14 @@ func (a *auditor) auditRepoObject() { //nolint:gocognit // a linear catalog of i
 		compliant:   !settings.HasDiscussions,
 		failMessage: "discussions must be off (issues are the tracker)",
 		okMessage:   "discussions are off",
-		fields:      map[string]any{"has_discussions": false},
+		stage:       func(patch *settingsPatch) { patch.repository.HasDiscussions = new(false) },
 	})
 
 	if settings.Private && settings.AllowForking {
 		a.flag(checkForking, StatusFail, boolTrue, boolFalse,
 			"private repositories must not allow forking",
 			a.patchSettings(checkForking, "forking: allowed → disallowed",
-				map[string]any{"allow_forking": false}))
+				func(patch *settingsPatch) { patch.repository.AllowForking = new(false) }))
 	} else {
 		a.flag(checkForking, StatusOK, "", "", "forking policy compliant", nil)
 	}
@@ -539,7 +513,7 @@ func (a *auditor) auditRepoObject() { //nolint:gocognit // a linear catalog of i
 // flag-parameter rule proved environment-nondeterministic under the per-platform
 // lint legs, so no suppressible boolean control parameter may exist here.
 type toggle struct {
-	fields      map[string]any
+	stage       func(*settingsPatch)
 	check       string
 	failMessage string
 	okMessage   string
@@ -554,29 +528,35 @@ func (a *auditor) flagToggle(item toggle) {
 	}
 
 	a.flag(item.check, StatusFail, boolFalse, boolTrue, item.failMessage,
-		a.patchSettings(item.check, item.check+": → compliant", item.fields))
+		a.patchSettings(item.check, item.check+": → compliant", item.stage))
 }
 
-func (a *auditor) auditSecretScanning(settings repoSettings) {
+// on reads a setting of the repository object GitHub gives to those who may
+// push alone: absent, it is not on.
+func on(setting *bool) bool { return setting != nil && *setting }
+
+func (a *auditor) auditSecretScanning(settings *api.Repository) {
 	analysis := settings.SecurityAndAnalysis
 	if analysis == nil {
-		a.unverifiable(errEndpointNotFound, checkSecretScanning, checkPushProtection)
+		a.unverifiable(errFieldNotVisible, checkSecretScanning, checkPushProtection)
 
 		return
 	}
 
-	if analysis.SecretScanning.enabled() {
+	if enabled(analysis.SecretScanning) {
 		a.flag(checkSecretScanning, StatusOK, "", "", "secret scanning is enabled", nil)
 	} else {
 		a.flag(checkSecretScanning, StatusFail, disabledValue, enabledValue,
 			"secret scanning must be enabled",
 			a.patchSettings(checkSecretScanning, "secret scanning: disabled → enabled",
-				map[string]any{"security_and_analysis": map[string]any{
-					"secret_scanning": map[string]any{jsonStatusKey: enabledValue},
-				}}))
+				func(patch *settingsPatch) {
+					patch.repository.SecurityAndAnalysis = &api.SecurityAndAnalysis{
+						SecretScanning: &api.Feature{Status: enabledValue},
+					}
+				}))
 	}
 
-	if analysis.SecretScanningPushProtection.enabled() {
+	if enabled(analysis.SecretScanningPushProtection) {
 		a.flag(checkPushProtection, StatusOK, "", "", "secret scanning push protection is enabled", nil)
 	} else {
 		a.flag(checkPushProtection, StatusFail, disabledValue, enabledValue,
@@ -584,11 +564,11 @@ func (a *auditor) auditSecretScanning(settings repoSettings) {
 			&Change{
 				Check:   checkPushProtection,
 				Summary: "secret scanning push protection: disabled → enabled",
-				apply: func(ctx context.Context, apiClient client) error {
-					return apiClient.writeJSON(ctx, "PATCH", "", map[string]any{
-						"security_and_analysis": map[string]any{
-							"secret_scanning":                 map[string]any{jsonStatusKey: enabledValue},
-							"secret_scanning_push_protection": map[string]any{jsonStatusKey: enabledValue},
+				apply: func(ctx context.Context, target client) error {
+					return target.write.UpdateRepository(ctx, target.owner, target.repo, api.RepositoryChange{
+						SecurityAndAnalysis: &api.SecurityAndAnalysis{
+							SecretScanning:               &api.Feature{Status: enabledValue},
+							SecretScanningPushProtection: &api.Feature{Status: enabledValue},
 						},
 					})
 				},
@@ -618,9 +598,8 @@ func (a *auditor) auditDefaultBranch(current string) {
 			Check: checkDefaultBranch,
 			Summary: "default branch: " + current + " → " + baselineDefaultBranch +
 				" (renamed; open pull requests retarget, a clone re-points with `git remote set-head origin --auto`)",
-			apply: func(ctx context.Context, c client) error {
-				return c.writeJSON(ctx, "POST", "/branches/"+url.PathEscape(current)+"/rename",
-					map[string]any{"new_name": baselineDefaultBranch})
+			apply: func(ctx context.Context, target client) error {
+				return target.write.RenameBranch(ctx, target.owner, target.repo, current, baselineDefaultBranch)
 			},
 		})
 }
@@ -646,12 +625,12 @@ func (a *auditor) auditDefaultBranch(current string) {
 // Dependabot's PRs anyway declares the exception.
 func (a *auditor) auditSecurityToggles() {
 	// Dependabot alerts: 204 = enabled, 404 = disabled.
-	alertsOutcome := a.client.api(a.ctx, "GET", "/vulnerability-alerts", nil)
+	alerts, err := a.client.read.VulnerabilityAlerts(a.ctx, a.client.owner, a.client.repo)
 
 	switch {
-	case alertsOutcome.err != nil:
-		a.unverifiable(alertsOutcome.err, checkDependabotAlerts)
-	case alertsOutcome.notFound && !a.securityVisible:
+	case err != nil:
+		a.unverifiable(err, checkDependabotAlerts)
+	case !alerts && !a.securityVisible:
 		// 404 is this endpoint's "off" AND its "you may not ask": it answers
 		// 204/404 rather than 200/403, so a token without administration read
 		// gets the same shape as a repository with alerts disabled. The
@@ -659,30 +638,26 @@ func (a *auditor) auditSecurityToggles() {
 		// absent under exactly the tokens that cannot read this — and without
 		// that corroboration the honest verdict is that we do not know.
 		a.unverifiable(errFieldNotVisible, checkDependabotAlerts)
-	case alertsOutcome.notFound:
+	case !alerts:
 		a.flag(checkDependabotAlerts, StatusFail, disabledValue, enabledValue,
 			"Dependabot alerts must be enabled",
 			&Change{
 				Check:   checkDependabotAlerts,
 				Summary: "dependabot alerts: disabled → enabled",
-				apply: func(ctx context.Context, c client) error {
-					return c.writeJSON(ctx, "PUT", "/vulnerability-alerts", nil)
+				apply: func(ctx context.Context, target client) error {
+					return target.write.SetVulnerabilityAlerts(ctx, target.owner, target.repo, true)
 				},
 			})
 	default:
 		a.flag(checkDependabotAlerts, StatusOK, "", "", "Dependabot alerts are enabled", nil)
 	}
 
-	var fixes struct {
-		Enabled bool `json:"enabled"`
-	}
-
-	fixesOutcome := a.client.getJSON(a.ctx, "/automated-security-fixes", &fixes)
+	fixes, err := a.client.read.AutomatedSecurityFixes(a.ctx, a.client.owner, a.client.repo)
 
 	switch {
-	case fixesOutcome.err != nil || fixesOutcome.notFound:
-		a.unverifiable(orNotFound(fixesOutcome), checkDependabotFixes)
-	case !fixes.Enabled:
+	case err != nil:
+		a.unverifiable(err, checkDependabotFixes)
+	case !fixes:
 		a.flag(checkDependabotFixes, StatusOK, "", "",
 			"Dependabot security updates are off (Renovate raises the vulnerability-fix PRs)", nil)
 	default:
@@ -692,7 +667,9 @@ func (a *auditor) auditSecurityToggles() {
 			&Change{
 				Check:   checkDependabotFixes,
 				Summary: "dependabot security updates: enabled → disabled",
-				apply:   func(ctx context.Context, c client) error { return c.deleteResource(ctx, "/automated-security-fixes") },
+				apply: func(ctx context.Context, target client) error {
+					return target.write.SetAutomatedSecurityFixes(ctx, target.owner, target.repo, false)
+				},
 			})
 	}
 
@@ -700,16 +677,12 @@ func (a *auditor) auditSecurityToggles() {
 }
 
 func (a *auditor) auditPrivateVulnerabilityReporting() {
-	var reporting struct {
-		Enabled bool `json:"enabled"`
-	}
-
-	outcome := a.client.getJSON(a.ctx, "/private-vulnerability-reporting", &reporting)
+	reporting, err := a.client.read.PrivateVulnerabilityReporting(a.ctx, a.client.owner, a.client.repo)
 
 	switch {
-	case outcome.err != nil || outcome.notFound:
-		a.unverifiable(orNotFound(outcome), checkPrivateVulnReporting)
-	case reporting.Enabled:
+	case err != nil:
+		a.unverifiable(err, checkPrivateVulnReporting)
+	case reporting:
 		a.flag(checkPrivateVulnReporting, StatusOK, "", "", "private vulnerability reporting is enabled", nil)
 	default:
 		a.flag(checkPrivateVulnReporting, StatusFail, disabledValue, enabledValue,
@@ -717,8 +690,8 @@ func (a *auditor) auditPrivateVulnerabilityReporting() {
 			&Change{
 				Check:   checkPrivateVulnReporting,
 				Summary: "private vulnerability reporting: disabled → enabled",
-				apply: func(ctx context.Context, c client) error {
-					return c.writeJSON(ctx, "PUT", "/private-vulnerability-reporting", nil)
+				apply: func(ctx context.Context, target client) error {
+					return target.write.SetPrivateVulnerabilityReporting(ctx, target.owner, target.repo, true)
 				},
 			})
 	}
@@ -736,14 +709,9 @@ func (a *auditor) auditActions() {
 // auditActionsWorkflow covers the workflow token's default permissions and
 // whether workflows may approve pull requests, one PUT for both.
 func (a *auditor) auditActionsWorkflow() {
-	var workflow struct {
-		DefaultWorkflowPermissions   string `json:"default_workflow_permissions"`
-		CanApprovePullRequestReviews bool   `json:"can_approve_pull_request_reviews"`
-	}
-
-	workflowOutcome := a.client.getJSON(a.ctx, "/actions/permissions/workflow", &workflow)
-	if workflowOutcome.err != nil || workflowOutcome.notFound {
-		a.unverifiable(orNotFound(workflowOutcome), checkActionsWorkflowPerms, checkActionsApprovePRs)
+	workflow, err := a.client.read.WorkflowPermissions(a.ctx, a.client.owner, a.client.repo)
+	if err != nil {
+		a.unverifiable(err, checkActionsWorkflowPerms, checkActionsApprovePRs)
 
 		return
 	}
@@ -759,10 +727,10 @@ func (a *auditor) auditActionsWorkflow() {
 
 	targetApprove := workflow.CanApprovePullRequestReviews && a.exempted(checkActionsApprovePRs)
 
-	fixWorkflow := func(ctx context.Context, c client) error {
-		return c.writeJSON(ctx, "PUT", "/actions/permissions/workflow", map[string]any{
-			"default_workflow_permissions":     targetPerms,
-			"can_approve_pull_request_reviews": targetApprove,
+	fixWorkflow := func(ctx context.Context, target client) error {
+		return target.write.SetWorkflowPermissions(ctx, target.owner, target.repo, api.WorkflowPermissions{
+			DefaultWorkflowPermissions:   targetPerms,
+			CanApprovePullRequestReviews: targetApprove,
 		})
 	}
 
@@ -795,30 +763,26 @@ func (a *auditor) auditActionsWorkflow() {
 // auditActionsAllowed covers the allowed-actions policy: "all" is below
 // the floor, GitHub-owned plus a pinned allowlist is the fix.
 func (a *auditor) auditActionsAllowed() {
-	var permissions struct {
-		Enabled        bool   `json:"enabled"`
-		AllowedActions string `json:"allowed_actions"`
-	}
-
-	permissionsOutcome := a.client.getJSON(a.ctx, "/actions/permissions", &permissions)
+	permissions, err := a.client.read.ActionsPermissions(a.ctx, a.client.owner, a.client.repo)
 
 	// Enabled, with GitHub-owned actions plus limen's reusable workflows: the
 	// fix for a policy of "all", for the repository's own alone and for
 	// Actions switched off alike.
-	restrict := func(ctx context.Context, apiClient client) error {
-		if err := apiClient.writeJSON(ctx, "PUT", "/actions/permissions", map[string]any{
-			"enabled":         true,
-			"allowed_actions": "selected",
-		}); err != nil {
-			return err
+	restrict := func(ctx context.Context, target client) error {
+		refusal := target.write.SetActionsPermissions(ctx, target.owner, target.repo, api.ActionsPermissions{
+			Enabled:        true,
+			AllowedActions: allowedActionsSelected,
+		})
+		if refusal != nil {
+			return refusal //nolint:wrapcheck // the client's error names the call.
 		}
 
-		return apiClient.writeJSON(ctx, "PUT", selectedActionsPath, allowlistPayload(selectedActions{}))
+		return target.setSelectedActions(ctx, allowlist(api.SelectedActions{}))
 	}
 
 	switch {
-	case permissionsOutcome.err != nil || permissionsOutcome.notFound:
-		a.unverifiable(orNotFound(permissionsOutcome), checkActionsAllowed)
+	case err != nil:
+		a.unverifiable(err, checkActionsAllowed)
 	case !permissions.Enabled:
 		// Off is not "restricted": every check the rulesets require can then
 		// never run, and a pull request waits on an empty check suite with
@@ -869,11 +833,9 @@ func (a *auditor) needsLimenPattern() bool {
 // repositories alone, GitHub's rule; a private repository outside farcloser
 // cannot call the lanes.
 func (a *auditor) auditAllowlist(check, whose string) {
-	var current selectedActions
-
-	outcome := a.client.getJSON(a.ctx, selectedActionsPath, &current)
-	if outcome.err != nil || outcome.notFound {
-		a.unverifiable(orNotFound(outcome), check)
+	current, err := a.client.selectedActions(a.ctx)
+	if err != nil {
+		a.unverifiable(err, check)
 
 		return
 	}
@@ -897,36 +859,46 @@ func (a *auditor) auditAllowlist(check, whose string) {
 		&Change{
 			Check:   check,
 			Summary: "allowed actions: name " + limenWorkflowsPattern,
-			apply: func(ctx context.Context, c client) error {
-				return c.writeJSON(ctx, "PUT", selectedActionsPath, allowlistPayload(current))
+			apply: func(ctx context.Context, target client) error {
+				return target.setSelectedActions(ctx, allowlist(*current))
 			},
 		})
 }
 
-// selectedActions is the GET/PUT /actions/permissions/selected-actions shape,
-// at the repository and at the organization.
-type selectedActions struct {
-	PatternsAllowed    []string `json:"patterns_allowed"`
-	GitHubOwnedAllowed bool     `json:"github_owned_allowed"`
-	VerifiedAllowed    bool     `json:"verified_allowed"`
+// selectedActions reads the allowlist of a "selected" policy, the
+// repository's or the organization's.
+func (c client) selectedActions(ctx context.Context) (*api.SelectedActions, error) {
+	if c.repo == "" {
+		return c.read.OrganizationSelectedActions(ctx, c.owner) //nolint:wrapcheck // the client's error names the call.
+	}
+
+	return c.read.SelectedActions(ctx, c.owner, c.repo) //nolint:wrapcheck // the client's error names the call.
 }
 
-// allowlistPayload is the allowlist the floor writes over the current one:
+// setSelectedActions writes the allowlist, the repository's or the
+// organization's.
+func (c client) setSelectedActions(ctx context.Context, selected api.SelectedActions) error {
+	if c.repo == "" {
+		//nolint:wrapcheck // the client's error names the call.
+		return c.write.SetOrganizationSelectedActions(ctx, c.owner, selected)
+	}
+
+	//nolint:wrapcheck // the client's error names the call.
+	return c.write.SetSelectedActions(ctx, c.owner, c.repo, selected)
+}
+
+// allowlist is the allowlist the floor writes over the current one:
 // GitHub-owned on, limen's reusable workflows named, the rest as it was.
-func allowlistPayload(current selectedActions) map[string]any {
+func allowlist(current api.SelectedActions) api.SelectedActions {
 	patterns := slices.Clone(current.PatternsAllowed)
 	if !slices.Contains(patterns, limenWorkflowsPattern) {
 		patterns = append(patterns, limenWorkflowsPattern)
 	}
 
-	if patterns == nil {
-		patterns = []string{}
-	}
-
-	return map[string]any{
-		"github_owned_allowed": true,
-		"verified_allowed":     current.VerifiedAllowed,
-		"patterns_allowed":     patterns,
+	return api.SelectedActions{
+		GitHubOwnedAllowed: true,
+		VerifiedAllowed:    current.VerifiedAllowed,
+		PatternsAllowed:    patterns,
 	}
 }
 
@@ -936,29 +908,24 @@ func allowlistPayload(current selectedActions) map[string]any {
 // approval for all first-time contributors (or all external contributors —
 // stricter) passes.
 func (a *auditor) auditForkPRApproval() {
-	var approval struct {
-		ApprovalPolicy string `json:"approval_policy"`
-	}
-
-	outcome := a.client.getJSON(a.ctx, "/actions/permissions/fork-pr-contributor-approval", &approval)
+	approval, err := a.client.read.ForkApproval(a.ctx, a.client.owner, a.client.repo)
 
 	switch {
-	case outcome.err != nil || outcome.notFound:
-		a.unverifiable(orNotFound(outcome), checkForkPRApproval)
-	case approval.ApprovalPolicy == approvalWeakest:
+	case err != nil:
+		a.unverifiable(err, checkForkPRApproval)
+	case approval == approvalWeakest:
 		a.flag(checkForkPRApproval, StatusFail, approvalWeakest, approvalBaseline+" (or stricter)",
 			"fork pull requests must require approval for all first-time contributors, not only accounts new to GitHub",
 			&Change{
 				Check:   checkForkPRApproval,
 				Summary: "fork PR approval: " + approvalWeakest + " → " + approvalBaseline,
-				apply: func(ctx context.Context, apiClient client) error {
-					return apiClient.writeJSON(ctx, "PUT", "/actions/permissions/fork-pr-contributor-approval",
-						map[string]any{"approval_policy": approvalBaseline})
+				apply: func(ctx context.Context, target client) error {
+					return target.write.SetForkApproval(ctx, target.owner, target.repo, approvalBaseline)
 				},
 			})
 	default:
 		a.flag(checkForkPRApproval, StatusOK, "", "",
-			"fork pull requests require contributor approval ("+approval.ApprovalPolicy+")", nil)
+			"fork pull requests require contributor approval ("+approval+")", nil)
 	}
 }
 
@@ -979,27 +946,22 @@ func (a *auditor) auditActionsAccess() {
 		return
 	}
 
-	var access struct {
-		AccessLevel string `json:"access_level"`
-	}
-
-	outcome := a.client.getJSON(a.ctx, "/actions/permissions/access", &access)
+	access, err := a.client.read.ActionsAccess(a.ctx, a.client.owner, a.client.repo)
 
 	switch {
-	case outcome.err != nil || outcome.notFound:
-		a.unverifiable(orNotFound(outcome), checkActionsAccessLevel)
-	case access.AccessLevel == accessLevelNone:
+	case err != nil:
+		a.unverifiable(err, checkActionsAccessLevel)
+	case access == accessLevelNone:
 		a.flag(checkActionsAccessLevel, StatusOK, "", "",
 			"no outside repository can use this repository's workflows", nil)
 	default:
-		a.flag(checkActionsAccessLevel, StatusFail, access.AccessLevel, accessLevelNone,
+		a.flag(checkActionsAccessLevel, StatusFail, access, accessLevelNone,
 			"outside repositories must not have access to this repository's actions and workflows",
 			&Change{
 				Check:   checkActionsAccessLevel,
-				Summary: "actions access level: " + access.AccessLevel + " → none",
-				apply: func(ctx context.Context, apiClient client) error {
-					return apiClient.writeJSON(ctx, "PUT", "/actions/permissions/access",
-						map[string]any{"access_level": accessLevelNone})
+				Summary: "actions access level: " + access + " → none",
+				apply: func(ctx context.Context, target client) error {
+					return target.write.SetActionsAccess(ctx, target.owner, target.repo, accessLevelNone)
 				},
 			})
 	}
@@ -1018,15 +980,11 @@ func (a *auditor) auditCodeScanning() {
 		return
 	}
 
-	var setup struct {
-		State string `json:"state"`
-	}
-
-	outcome := a.client.getJSON(a.ctx, "/code-scanning/default-setup", &setup)
+	setup, err := a.client.read.CodeScanningDefaultSetup(a.ctx, a.client.owner, a.client.repo)
 
 	switch {
-	case outcome.err != nil || outcome.notFound:
-		a.unverifiable(orNotFound(outcome), checkCodeScanning)
+	case err != nil:
+		a.unverifiable(err, checkCodeScanning)
 	case setup.State == scanStateConfigured:
 		a.flag(checkCodeScanning, StatusOK, "", "", "code scanning default setup is configured (opted in)", nil)
 	default:
@@ -1035,71 +993,28 @@ func (a *auditor) auditCodeScanning() {
 			&Change{
 				Check:   checkCodeScanning,
 				Summary: "code scanning default setup: " + setup.State + " → configured",
-				apply: func(ctx context.Context, apiClient client) error {
-					return apiClient.writeJSON(ctx, "PATCH", "/code-scanning/default-setup",
-						map[string]any{"state": scanStateConfigured})
+				apply: func(ctx context.Context, target client) error {
+					return target.write.SetCodeScanningDefaultSetup(ctx, target.owner, target.repo, scanStateConfigured)
 				},
 			})
 	}
 }
 
-// orNotFound normalizes an apiOutcome into a reportable error.
-func orNotFound(outcome apiOutcome) error {
-	if outcome.err != nil {
-		return outcome.err
+// actorString renders one who may bypass a ruleset.
+func actorString(actor api.BypassActor) string {
+	id := noValue
+	if actor.ActorID != nil {
+		id = strconv.FormatInt(*actor.ActorID, decimalBase)
 	}
 
-	return errEndpointNotFound
-}
-
-// rulesetSummary is one entry of GET /repos/{owner}/{repo}/rulesets.
-type rulesetSummary struct {
-	Name        string `json:"name"`
-	Target      string `json:"target"`
-	Enforcement string `json:"enforcement"`
-	ID          int64  `json:"id"`
-}
-
-type rulesetDetail struct {
-	// A pointer: GitHub omits the field for a token that is not a repository
-	// admin, and absent must not read as "nobody may bypass".
-	BypassActors *[]bypassActor `json:"bypass_actors"`
-	Rules        []rulesetRule  `json:"rules"`
-}
-
-type bypassActor struct {
-	ActorType  string `json:"actor_type"`
-	BypassMode string `json:"bypass_mode"`
-	ActorID    int64  `json:"actor_id"`
-}
-
-func (b bypassActor) String() string {
-	return b.ActorType + " " + strconv.FormatInt(b.ActorID, decimalBase) + " " + b.BypassMode
-}
-
-type rulesetRule struct {
-	Parameters *rulesetRuleParameters `json:"parameters,omitempty"`
-	Type       string                 `json:"type"`
-}
-
-type rulesetRuleParameters struct {
-	// A pointer: absent and zero are different answers, and only the first
-	// means "this ruleset does not say".
-	RequiredApprovingReviewCount *int                  `json:"required_approving_review_count"`
-	DismissStaleReviewsOnPush    *bool                 `json:"dismiss_stale_reviews_on_push"`
-	RequiredStatusChecks         []requiredStatusCheck `json:"required_status_checks"`
-	AllowedMergeMethods          []string              `json:"allowed_merge_methods"`
-}
-
-type requiredStatusCheck struct {
-	Context string `json:"context"`
+	return actor.ActorType + " " + id + " " + actor.BypassMode
 }
 
 // allowedMergeMethods returns the pull_request rule's allowed merge methods,
 // if the ruleset carries that rule (nil otherwise — or when the API predates
 // the field, which the audit must read as "merge availability unproven").
-func (d rulesetDetail) allowedMergeMethods() []string {
-	for _, rule := range d.Rules {
+func allowedMergeMethods(rules []api.Rule) []string {
+	for _, rule := range rules {
 		if rule.Type == rulePullRequest && rule.Parameters != nil {
 			return rule.Parameters.AllowedMergeMethods
 		}
@@ -1110,10 +1025,10 @@ func (d rulesetDetail) allowedMergeMethods() []string {
 
 // statusCheckContexts returns the contexts of the required_status_checks
 // rule, if the ruleset carries one.
-func (d rulesetDetail) statusCheckContexts() []string {
+func statusCheckContexts(rules []api.Rule) []string {
 	var contexts []string
 
-	for _, rule := range d.Rules {
+	for _, rule := range rules {
 		if rule.Type != ruleRequiredChecks || rule.Parameters == nil {
 			continue
 		}
@@ -1130,16 +1045,14 @@ func (d rulesetDetail) statusCheckContexts() []string {
 // rulesets, created if missing and reconciled if drifted. The listing is read
 // whole: a create happens only when the canonical name is on no page.
 func (a *auditor) auditRulesets() {
-	var summaries []rulesetSummary
-
-	outcome := a.client.getJSONAllPages(a.ctx, "/rulesets?per_page=100", &summaries)
-	if outcome.err != nil || outcome.notFound {
-		a.unverifiable(orNotFound(outcome), checkRulesetDefaultBranch, checkRulesetVersionTags)
+	summaries, err := a.client.read.Rulesets(a.ctx, a.client.owner, a.client.repo)
+	if err != nil {
+		a.unverifiable(err, checkRulesetDefaultBranch, checkRulesetVersionTags)
 
 		return
 	}
 
-	byName := map[string]rulesetSummary{}
+	byName := map[string]api.Ruleset{}
 	for _, summary := range summaries {
 		byName[summary.Name] = summary
 	}
@@ -1162,7 +1075,7 @@ func (a *auditor) auditRulesets() {
 		{
 			check: checkRulesetVersionTags,
 			name:  rulesetTagsName,
-			build: func([]string) map[string]any { return canonicalTagsRuleset() },
+			build: func([]string) api.RulesetDefinition { return canonicalTagsRuleset() },
 			rules: []string{"creation", "update", ruleDeletion},
 		},
 	}
@@ -1176,14 +1089,14 @@ func (a *auditor) auditRulesets() {
 // check it reports under, the ruleset's name, its canonical definition, the
 // rule types it must carry, and the rule types it must NOT.
 type rulesetTarget struct {
-	build     func(existingContexts []string) map[string]any
+	build     func(existingContexts []string) api.RulesetDefinition
 	check     string
 	name      string
 	rules     []string
 	forbidden []string
 }
 
-func (a *auditor) auditRuleset(target rulesetTarget, byName map[string]rulesetSummary) {
+func (a *auditor) auditRuleset(target rulesetTarget, byName map[string]api.Ruleset) {
 	existing, present := byName[target.name]
 	if !present {
 		// The create path has no contexts to preserve, so the builder falls
@@ -1216,19 +1129,19 @@ func (a *auditor) auditRuleset(target rulesetTarget, byName map[string]rulesetSu
 			&Change{
 				Check:   target.check,
 				Summary: "create ruleset " + target.name,
-				apply:   func(ctx context.Context, c client) error { return c.writeJSON(ctx, "POST", "/rulesets", canonical) },
+				apply: func(ctx context.Context, apiClient client) error {
+					_, err := apiClient.write.CreateRuleset(ctx, apiClient.owner, apiClient.repo, canonical)
+
+					return err //nolint:wrapcheck // the client's error names the call.
+				},
 			})
 
 		return
 	}
 
-	rulesetPath := "/rulesets/" + strconv.FormatInt(existing.ID, decimalBase)
-
-	var detail rulesetDetail
-
-	detailOutcome := a.client.getJSON(a.ctx, rulesetPath, &detail)
-	if detailOutcome.err != nil || detailOutcome.notFound {
-		a.unverifiable(orNotFound(detailOutcome), target.check)
+	detail, err := a.client.read.Ruleset(a.ctx, a.client.owner, a.client.repo, existing.ID)
+	if err != nil {
+		a.unverifiable(err, target.check)
 
 		return
 	}
@@ -1239,14 +1152,18 @@ func (a *auditor) auditRuleset(target rulesetTarget, byName map[string]rulesetSu
 	// empty set falls back to the canonical defaults inside the builder. One
 	// exception: contexts that are canonical by name follow what the
 	// workflows on the default branch report — see requiredContexts.
-	current := detail.statusCheckContexts()
+	current := statusCheckContexts(detail.Rules)
 	contexts, moved := a.requiredContexts(target, current)
 
 	payload := target.build(contexts)
 	reconcile := &Change{
 		Check:   target.check,
 		Summary: "reconcile ruleset " + target.name + " to the canonical definition",
-		apply:   func(ctx context.Context, c client) error { return c.writeJSON(ctx, "PUT", rulesetPath, payload) },
+		apply: func(ctx context.Context, apiClient client) error {
+			_, err := apiClient.write.UpdateRuleset(ctx, apiClient.owner, apiClient.repo, existing.ID, payload)
+
+			return err //nolint:wrapcheck // the client's error names the call.
+		},
 	}
 
 	if existing.Enforcement != enforcementActive {
@@ -1371,27 +1288,18 @@ func (a *auditor) workflowHasSecurity() bool {
 // has no working tree, and the branch GitHub evaluates the ruleset against is
 // the one that matters — and reports whether it defines the job.
 func (a *auditor) workflowDefinesJob(path string, job *regexp.Regexp) bool {
-	var file struct {
-		Content string `json:"content"`
-	}
-
-	outcome := a.client.getJSON(a.ctx, path, &file)
-	if outcome.err != nil || outcome.notFound {
-		return false
-	}
-
-	decoded, err := base64.StdEncoding.DecodeString(strings.ReplaceAll(file.Content, "\n", ""))
+	content, err := a.fileContent(path)
 	if err != nil {
 		return false
 	}
 
-	return job.Match(decoded)
+	return job.Match(content)
 }
 
 // The canonical workflows on the default branch, and the contexts they report.
 const (
-	pathWorkflowCI       = "/contents/.github/workflows/ci.yaml"
-	pathWorkflowSecurity = "/contents/.github/workflows/security.yaml"
+	pathWorkflowCI       = ".github/workflows/ci.yaml"
+	pathWorkflowSecurity = ".github/workflows/security.yaml"
 	contextGate          = "gate"
 	contextSecurity      = "security"
 )
@@ -1421,7 +1329,7 @@ type rulesetProblem struct {
 // payload, so check and fix agree by construction) are judged too. Other rules
 // the canonical definition does not name remain untouched — the floor
 // doctrine: stricter than the baseline passes.
-func rulesetDrift(target rulesetTarget, detail rulesetDetail, payload map[string]any) (rulesetProblem, bool) {
+func rulesetDrift(target rulesetTarget, detail *api.Ruleset, payload api.RulesetDefinition) (rulesetProblem, bool) {
 	have := map[string]bool{}
 	for _, rule := range detail.Rules {
 		have[rule.Type] = true
@@ -1485,7 +1393,7 @@ func rulesetDrift(target rulesetTarget, detail rulesetDetail, payload map[string
 		}, true
 	}
 
-	if have[ruleRequiredChecks] && len(detail.statusCheckContexts()) == 0 {
+	if have[ruleRequiredChecks] && len(statusCheckContexts(detail.Rules)) == 0 {
 		return rulesetProblem{
 			current: "required status checks name no contexts",
 			desired: "at least one required check",
@@ -1507,15 +1415,17 @@ func rulesetDrift(target rulesetTarget, detail rulesetDetail, payload map[string
 
 // canonicalBypass is who may bypass either canonical ruleset: the repository
 // admins, always. Both builders write it and bypassDrift judges against it.
-func canonicalBypass() []bypassActor {
-	return []bypassActor{{ActorType: "RepositoryRole", BypassMode: "always", ActorID: repositoryAdminRoleID}}
+func canonicalBypass() []api.BypassActor {
+	return []api.BypassActor{
+		{ActorType: "RepositoryRole", BypassMode: "always", ActorID: new(int64(repositoryAdminRoleID))},
+	}
 }
 
 // bypassDrift compares the live bypass list against canonicalBypass, as sets.
 // Equality, not the floor: a missing admin bypass blocks the release and the
 // owner's merges, and an extra actor widens who may do either. A list the token
 // cannot read is not drift; auditRuleset reports it unverifiable.
-func bypassDrift(detail rulesetDetail) (current, desired string, differs bool) {
+func bypassDrift(detail *api.Ruleset) (current, desired string, differs bool) {
 	if detail.BypassActors == nil {
 		return "", "", false
 	}
@@ -1529,17 +1439,17 @@ func bypassDrift(detail rulesetDetail) (current, desired string, differs bool) {
 
 	current = strings.Join(have, listSeparator)
 	if current == "" {
-		current = "(none)"
+		current = noValue
 	}
 
 	return current, strings.Join(want, listSeparator), true
 }
 
 // actorStrings renders actors sorted, so two lists compare as sets.
-func actorStrings(actors []bypassActor) []string {
+func actorStrings(actors []api.BypassActor) []string {
 	rendered := make([]string, 0, len(actors))
 	for _, actor := range actors {
-		rendered = append(rendered, actor.String())
+		rendered = append(rendered, actorString(actor))
 	}
 
 	slices.Sort(rendered)
@@ -1552,11 +1462,13 @@ func actorStrings(actors []bypassActor) []string {
 // count that cannot be read cannot prove a second identity is required. A
 // canonical definition without a pull_request rule (limen:tags) has nothing to
 // compare and never reports one.
-func approvalShortfall(detail rulesetDetail, payload map[string]any) (string, int, bool) {
-	want, wanted := canonicalApprovalCount(payload)
-	if !wanted {
+func approvalShortfall(detail *api.Ruleset, payload api.RulesetDefinition) (string, int, bool) {
+	canonical := pullRequestRule(payload.Rules)
+	if canonical == nil || canonical.RequiredApprovingReviewCount == nil {
 		return "", 0, false
 	}
+
+	want := *canonical.RequiredApprovingReviewCount
 
 	for _, rule := range detail.Rules {
 		if rule.Type != rulePullRequest || rule.Parameters == nil {
@@ -1580,30 +1492,9 @@ func approvalShortfall(detail rulesetDetail, payload map[string]any) (string, in
 // like the approval count: a flag that cannot be read cannot prove the
 // approval covers the head that merges. A canonical definition without a
 // pull_request rule (limen:tags) has nothing to compare.
-func staleApprovalsKept(detail rulesetDetail, payload map[string]any) (string, bool) {
-	rules, isRuleList := payload[jsonRulesKey].([]map[string]any)
-	if !isRuleList {
-		return "", false
-	}
-
-	wanted := false
-
-	for _, rule := range rules {
-		if rule[jsonTypeKey] != rulePullRequest {
-			continue
-		}
-
-		parameters, isObject := rule[jsonParametersKey].(map[string]any)
-		if !isObject {
-			return "", false
-		}
-
-		if flag, isBool := parameters["dismiss_stale_reviews_on_push"].(bool); isBool {
-			wanted = flag
-		}
-	}
-
-	if !wanted {
+func staleApprovalsKept(detail *api.Ruleset, payload api.RulesetDefinition) (string, bool) {
+	canonical := pullRequestRule(payload.Rules)
+	if canonical == nil || !on(canonical.DismissStaleReviewsOnPush) {
 		return "", false
 	}
 
@@ -1624,30 +1515,16 @@ func staleApprovalsKept(detail rulesetDetail, payload map[string]any) (string, b
 	return "(no pull request rule)", true
 }
 
-// canonicalApprovalCount extracts the required approving review count of the
-// canonical payload's pull_request rule.
-func canonicalApprovalCount(payload map[string]any) (int, bool) {
-	rules, isRuleList := payload[jsonRulesKey].([]map[string]any)
-	if !isRuleList {
-		return 0, false
-	}
-
+// pullRequestRule is the parameters of the rules' pull_request rule, nil when
+// they carry none.
+func pullRequestRule(rules []api.Rule) *api.RuleParameters {
 	for _, rule := range rules {
-		if rule[jsonTypeKey] != rulePullRequest {
-			continue
+		if rule.Type == rulePullRequest {
+			return rule.Parameters
 		}
-
-		parameters, isObject := rule[jsonParametersKey].(map[string]any)
-		if !isObject {
-			return 0, false
-		}
-
-		count, isInt := parameters["required_approving_review_count"].(int)
-
-		return count, isInt
 	}
 
-	return 0, false
+	return nil
 }
 
 // missingMergeMethods compares the ruleset's allowed merge methods against the
@@ -1655,14 +1532,14 @@ func canonicalApprovalCount(payload map[string]any) (int, bool) {
 // live ruleset lacks. Absence of the parameter is drift, not proof: a list
 // that cannot be read cannot prove merge commits are available. A canonical
 // definition without a pull_request rule (limen:tags) has nothing to compare.
-func missingMergeMethods(detail rulesetDetail, payload map[string]any) ([]string, bool) {
-	want := canonicalAllowedMergeMethods(payload)
+func missingMergeMethods(detail *api.Ruleset, payload api.RulesetDefinition) ([]string, bool) {
+	want := allowedMergeMethods(payload.Rules)
 	if len(want) == 0 {
 		return nil, true
 	}
 
 	allowed := map[string]bool{}
-	for _, method := range detail.allowedMergeMethods() {
+	for _, method := range allowedMergeMethods(detail.Rules) {
 		allowed[method] = true
 	}
 
@@ -1677,38 +1554,9 @@ func missingMergeMethods(detail rulesetDetail, payload map[string]any) ([]string
 	return missing, len(missing) == 0
 }
 
-// canonicalAllowedMergeMethods extracts the allowed_merge_methods of the
-// canonical payload's pull_request rule (nil when the ruleset carries none).
-func canonicalAllowedMergeMethods(payload map[string]any) []string {
-	rules, isRuleList := payload[jsonRulesKey].([]map[string]any)
-	if !isRuleList {
-		return nil
-	}
-
-	for _, rule := range rules {
-		if rule[jsonTypeKey] != rulePullRequest {
-			continue
-		}
-
-		parameters, isObject := rule[jsonParametersKey].(map[string]any)
-		if !isObject {
-			return nil
-		}
-
-		methods, isList := parameters["allowed_merge_methods"].([]string)
-		if !isList {
-			return nil
-		}
-
-		return methods
-	}
-
-	return nil
-}
-
-// ruleOf renders a parameterless ruleset rule of the given kind.
-func ruleOf(kind string) map[string]any {
-	return map[string]any{jsonTypeKey: kind}
+// ruleOf is a parameterless ruleset rule of the given kind.
+func ruleOf(kind string) api.Rule {
+	return api.Rule{Type: kind}
 }
 
 // defaultRequiredChecks is the single aggregate gate of the canonical ci.yaml:
@@ -1757,35 +1605,33 @@ func defaultRequiredChecks() []string {
 // this change still carries required_linear_history and lacks "merge" in its
 // allowed methods, so it fails (and reconciles) instead of auditing clean
 // while blocking merges.
-func canonicalMainRuleset(existingContexts []string) map[string]any {
+func canonicalMainRuleset(existingContexts []string) api.RulesetDefinition {
 	contexts := existingContexts
 	if len(contexts) == 0 {
 		contexts = defaultRequiredChecks()
 	}
 
-	checkEntries := make([]map[string]any, 0, len(contexts))
+	checkEntries := make([]api.StatusCheck, 0, len(contexts))
 	for _, name := range contexts {
-		checkEntries = append(checkEntries, map[string]any{"context": name})
+		checkEntries = append(checkEntries, api.StatusCheck{Context: name})
 	}
 
-	return map[string]any{
-		jsonNameKey:   rulesetMainName,
-		"target":      "branch",
-		"enforcement": enforcementActive,
-		"conditions": map[string]any{
-			"ref_name": map[string]any{"include": []string{"~DEFAULT_BRANCH"}, "exclude": []string{}},
-		},
+	return api.RulesetDefinition{
+		Name:        rulesetMainName,
+		Target:      "branch",
+		Enforcement: enforcementActive,
+		Conditions:  &api.RulesetConditions{RefName: api.RefNames{Include: []string{"~DEFAULT_BRANCH"}}},
 		// The same bypass the tags ruleset carries, for the same reason: a
 		// repository admin is the trust root, and a solo maintainer cannot get
 		// their own pull request approved by anyone else. The agent account and
 		// every App are write-level, not admin, so the approval requirement
 		// binds them and only them.
-		"bypass_actors": canonicalBypass(),
-		jsonRulesKey: []map[string]any{
+		BypassActors: canonicalBypass(),
+		Rules: []api.Rule{
 			ruleOf(ruleDeletion),
 			ruleOf("non_fast_forward"),
 			ruleOf(ruleRequiredSigs),
-			{jsonTypeKey: rulePullRequest, jsonParametersKey: map[string]any{
+			{Type: rulePullRequest, Parameters: &api.RuleParameters{
 				// One approval is what makes "a bot cannot land code on main" a
 				// control rather than a convention. Write-level identities — the
 				// agent account, the Renovate App — hold contents:write, which is
@@ -1795,30 +1641,30 @@ func canonicalMainRuleset(existingContexts []string) map[string]any {
 				// approve their own pull request, so requiring one approval means
 				// no single identity can both propose and land. The bypass below
 				// keeps the cost off the human.
-				"required_approving_review_count": 1,
+				RequiredApprovingReviewCount: new(1),
 				// An approval covers the head it was given on, and nothing
 				// else: a push after it (a review-round fix, a rebase) drops
 				// it, and the author asks again with the new head. Without
 				// this, auto-merge would land whatever was pushed after the
 				// human looked.
-				"dismiss_stale_reviews_on_push":     true,
-				"require_code_owner_review":         false,
-				"require_last_push_approval":        false,
-				"required_review_thread_resolution": false,
+				DismissStaleReviewsOnPush:      new(true),
+				RequireCodeOwnerReview:         new(false),
+				RequireLastPushApproval:        new(false),
+				RequiredReviewThreadResolution: new(false),
 				// A merge commit is the ONLY method that preserves both a pull
 				// request's commits and their signatures — see the type comment.
 				// `rebase` stays listed but GitHub disables it while signatures
 				// are required; it becomes available again only if that rule goes.
-				"allowed_merge_methods": []string{"merge", "squash", "rebase"},
+				AllowedMergeMethods: []string{"merge", "squash", "rebase"},
 			}},
-			{jsonTypeKey: ruleRequiredChecks, jsonParametersKey: map[string]any{
+			{Type: ruleRequiredChecks, Parameters: &api.RuleParameters{
 				// Not strict (branches need not be up to date before merge):
 				// update-branch suggestions cover it without serializing every
 				// merge behind a rebase. Turning this on is the mitigation if
 				// the merge bubbles ever become unreadable — it buys
 				// semi-linear history at the cost of that serialization.
-				"strict_required_status_checks_policy": false,
-				"required_status_checks":               checkEntries,
+				StrictRequiredStatusChecksPolicy: new(false),
+				RequiredStatusChecks:             checkEntries,
 			}},
 		},
 	}
@@ -1826,16 +1672,14 @@ func canonicalMainRuleset(existingContexts []string) map[string]any {
 
 // canonicalTagsRuleset restricts v* tag creation/update/deletion to repository
 // admins — the tag push is the release button, and this names who may press it.
-func canonicalTagsRuleset() map[string]any {
-	return map[string]any{
-		jsonNameKey:   rulesetTagsName,
-		"target":      "tag",
-		"enforcement": enforcementActive,
-		"conditions": map[string]any{
-			"ref_name": map[string]any{"include": []string{"refs/tags/v*"}, "exclude": []string{}},
-		},
-		"bypass_actors": canonicalBypass(),
-		jsonRulesKey: []map[string]any{
+func canonicalTagsRuleset() api.RulesetDefinition {
+	return api.RulesetDefinition{
+		Name:         rulesetTagsName,
+		Target:       "tag",
+		Enforcement:  enforcementActive,
+		Conditions:   &api.RulesetConditions{RefName: api.RefNames{Include: []string{"refs/tags/v*"}}},
+		BypassActors: canonicalBypass(),
+		Rules: []api.Rule{
 			ruleOf("creation"),
 			ruleOf("update"),
 			ruleOf(ruleDeletion),
@@ -1843,44 +1687,17 @@ func canonicalTagsRuleset() map[string]any {
 	}
 }
 
-// webhook and deployKey are the credential-surface objects of R6.
-type webhook struct {
-	Config webhookConfig `json:"config"`
-	ID     int64         `json:"id"`
-}
-
-type webhookConfig struct {
-	URL         string `json:"url"`
-	Secret      string `json:"secret"`
-	InsecureSSL any    `json:"insecure_ssl"`
-}
-
-type deployKey struct {
-	Title    string `json:"title"`
-	ID       int64  `json:"id"`
-	ReadOnly bool   `json:"read_only"`
-}
-
 // The Dependency Dashboard is the one issue a repository Renovate processes
 // always carries, updates pending or not: the shared preset turns it on
 // explicitly so no project can switch it off underneath this check.
 const (
-	renovateAppCreator        = "app%2Frenovate"
+	renovateAppCreator        = "app/renovate"
 	dependencyDashboardTitle  = "Dependency Dashboard"
 	renovateProcessingMessage = "Renovate is not processing this repository: no open \"Dependency Dashboard\" " +
 		"issue by the renovate app. Renovate cannot be run through the API — trigger a job from the " +
 		"Mend Developer Portal; if the repository is a fork, confirm renovate.json says " +
 		"\"forkProcessing\": \"enabled\" and that the job is not sitting in a stale disabled state"
 )
-
-// issueSummary is one entry of GET /repos/{owner}/{repo}/issues. The listing
-// includes pull requests; PullRequest is non-nil for those (its content is
-// irrelevant, only its presence).
-type issueSummary struct {
-	PullRequest map[string]any `json:"pull_request"`
-	Title       string         `json:"title"`
-	Number      int64          `json:"number"`
-}
 
 // auditRenovateProcessing asserts Renovate is PROCESSING the repository, not
 // merely installed on the organization: every configuration check can be
@@ -1894,15 +1711,10 @@ type issueSummary struct {
 // too — "not yet true" and "false" get the same red. A repository with issues
 // off cannot answer; the issues check names that cause.
 func (a *auditor) auditRenovateProcessing() {
-	var issues []issueSummary
-
-	outcome := a.client.getJSONAllPages(
-		a.ctx,
-		"/issues?state=open&creator="+renovateAppCreator+"&per_page=100",
-		&issues,
-	)
-	if outcome.err != nil || outcome.notFound {
-		a.unverifiable(orNotFound(outcome), checkRenovateProcessing)
+	// The listing includes pull requests, which are not the dashboard.
+	issues, err := a.client.read.OpenIssues(a.ctx, a.client.owner, a.client.repo, renovateAppCreator)
+	if err != nil {
+		a.unverifiable(err, checkRenovateProcessing)
 
 		return
 	}
@@ -1920,29 +1732,13 @@ func (a *auditor) auditRenovateProcessing() {
 		"an open Dependency Dashboard issue by the renovate app", renovateProcessingMessage, nil)
 }
 
-// outsideCollaborator is one entry of the collaborators listing (outside
-// affiliation): who they are and what they can do.
-type outsideCollaborator struct {
-	Login       string                  `json:"login"`
-	RoleName    string                  `json:"role_name"`
-	Permissions collaboratorPermissions `json:"permissions"`
-}
-
-type collaboratorPermissions struct {
-	Push     bool `json:"push"`
-	Maintain bool `json:"maintain"`
-	Admin    bool `json:"admin"`
-}
-
 // auditOutsideCollaborators inventories outside collaborators holding
 // elevated access — only organization members should (Allstar's check).
 // People are never auto-fixed: always advisory.
 func (a *auditor) auditOutsideCollaborators() {
-	var collaborators []outsideCollaborator
-
-	outcome := a.client.getJSONAllPages(a.ctx, "/collaborators?affiliation=outside&per_page=100", &collaborators)
-	if outcome.err != nil || outcome.notFound {
-		a.unverifiable(orNotFound(outcome), checkOutsideCollaborators)
+	collaborators, err := a.client.read.OutsideCollaborators(a.ctx, a.client.owner, a.client.repo)
+	if err != nil {
+		a.unverifiable(err, checkOutsideCollaborators)
 
 		return
 	}
@@ -1966,17 +1762,6 @@ func (a *auditor) auditOutsideCollaborators() {
 		"outside collaborator(s) with elevated access — people are never auto-fixed, review by hand", nil)
 }
 
-// branchObject is the subset of a branch the audit reads.
-type branchObject struct {
-	Protection classicProtection `json:"protection"`
-}
-
-// classicProtection is the branch object's summary of classic branch
-// protection; rulesets do not move it.
-type classicProtection struct {
-	Enabled bool `json:"enabled"`
-}
-
 // errNoDefaultBranch is a default branch the audit cannot name or GitHub does
 // not have: an unread repository object, or a repository with no commit yet.
 var errNoDefaultBranch = errors.New("the default branch does not exist or was not read")
@@ -1996,15 +1781,15 @@ func (a *auditor) auditLegacyProtection() {
 		return
 	}
 
-	var branch branchObject
-
-	outcome := a.client.getJSON(a.ctx, "/branches/"+url.PathEscape(a.defaultBranch), &branch)
+	// The branch object's protection is the classic mechanism's alone;
+	// rulesets do not move it.
+	branch, err := a.client.read.Branch(a.ctx, a.client.owner, a.client.repo, a.defaultBranch)
 
 	switch {
-	case outcome.notFound:
+	case absent(err):
 		a.unverifiable(errNoDefaultBranch, checkLegacyProtection)
-	case outcome.err != nil:
-		a.unverifiable(outcome.err, checkLegacyProtection)
+	case err != nil:
+		a.unverifiable(err, checkLegacyProtection)
 	case branch.Protection.Enabled:
 		a.flag(checkLegacyProtection, StatusAdvisory, enabledValue, "absent",
 			"classic branch protection on "+a.defaultBranch+" beside the rulesets: two mechanisms on one branch "+
@@ -2039,7 +1824,7 @@ func (a *auditor) auditCommunityHealthFiles(name string) {
 	// an absent directory gives: without the repository object, nothing here
 	// can be told from "no such file".
 	if !a.privateKnown {
-		a.unverifiable(errEndpointNotFound, checkCommunityHealthFiles)
+		a.unverifiable(errVisibilityUnknown, checkCommunityHealthFiles)
 
 		return
 	}
@@ -2071,15 +1856,13 @@ func (a *auditor) ownCommunityHealthFiles() ([]string, error) {
 	var own []string
 
 	for _, dir := range []string{"", ".github", "docs"} {
-		var entries []contentsEntry
-
-		outcome := a.client.getJSON(a.ctx, strings.TrimSuffix("/contents/"+dir, "/"), &entries)
-		if outcome.notFound {
+		entries, err := a.client.read.Directory(a.ctx, a.client.owner, a.client.repo, dir, "")
+		if absent(err) {
 			continue
 		}
 
-		if outcome.err != nil {
-			return nil, outcome.err
+		if err != nil {
+			return nil, err //nolint:wrapcheck // the client's error names the call.
 		}
 
 		// GitHub lists a directory up to a ceiling and says nothing of the
@@ -2096,12 +1879,6 @@ func (a *auditor) ownCommunityHealthFiles() ([]string, error) {
 	}
 
 	return own, nil
-}
-
-// contentsEntry is one entry of a directory listing.
-type contentsEntry struct {
-	Name string `json:"name"`
-	Type string `json:"type"`
 }
 
 const (
@@ -2148,13 +1925,13 @@ func (a *auditor) auditSurface() {
 	a.auditWebhooks()
 	a.auditDeployKeys()
 
-	pagesOutcome := a.client.api(a.ctx, "GET", "/pages", nil)
+	pages, err := a.client.read.Pages(a.ctx, a.client.owner, a.client.repo)
 
 	switch {
-	case pagesOutcome.notFound:
+	case err != nil:
+		a.unverifiable(err, checkPages)
+	case !pages:
 		a.flag(checkPages, StatusOK, "", "", "GitHub Pages is off", nil)
-	case pagesOutcome.err != nil:
-		a.unverifiable(pagesOutcome.err, checkPages)
 	default:
 		a.flag(checkPages, StatusAdvisory, enabledValue, "off unless deliberate",
 			"GitHub Pages is enabled — confirm it is deliberate (exempt it in the override file if so)", nil)
@@ -2166,24 +1943,14 @@ func (a *auditor) auditSurface() {
 // auditWebhooks: every hook delivers over HTTPS, carries a secret and
 // verifies TLS; anything else is reviewed by hand.
 func (a *auditor) auditWebhooks() {
-	var hooks []webhook
-
-	hooksOutcome := a.client.getJSONAllPages(a.ctx, "/hooks?per_page=100", &hooks)
-	if hooksOutcome.err != nil || hooksOutcome.notFound {
-		a.unverifiable(orNotFound(hooksOutcome), checkWebhooks)
+	hooks, err := a.client.read.Hooks(a.ctx, a.client.owner, a.client.repo)
+	if err != nil {
+		a.unverifiable(err, checkWebhooks)
 
 		return
 	}
 
-	var offenders []string
-
-	for _, hook := range hooks {
-		insecure := fmt.Sprintf("%v", hook.Config.InsecureSSL) != "0"
-		if !strings.HasPrefix(hook.Config.URL, "https://") || hook.Config.Secret == "" || insecure {
-			offenders = append(offenders, hook.Config.URL)
-		}
-	}
-
+	offenders := insecureHooks(hooks)
 	if len(offenders) > 0 {
 		a.flag(
 			checkWebhooks,
@@ -2200,16 +1967,30 @@ func (a *auditor) auditWebhooks() {
 	a.flag(checkWebhooks, StatusOK, "", "", "webhooks are compliant (or none exist)", nil)
 }
 
+// insecureHooks is the URLs of the hooks that do not deliver over HTTPS, with
+// a secret, verifying TLS. A hook GitHub says nothing of the verification of
+// is not known to verify.
+func insecureHooks(hooks []api.Hook) []string {
+	var offenders []string
+
+	for _, hook := range hooks {
+		insecure := hook.Config.InsecureSSL == nil || *hook.Config.InsecureSSL
+		if !strings.HasPrefix(hook.Config.URL, "https://") || hook.Config.Secret == "" || insecure {
+			offenders = append(offenders, hook.Config.URL)
+		}
+	}
+
+	return offenders
+}
+
 // auditDeployKeys: a deploy key is a credential, never auto-fixed, so any
 // present is an advisory naming them.
 func (a *auditor) auditDeployKeys() {
-	var keys []deployKey
-
-	keysOutcome := a.client.getJSONAllPages(a.ctx, "/keys?per_page=100", &keys)
+	keys, err := a.client.read.DeployKeys(a.ctx, a.client.owner, a.client.repo)
 
 	switch {
-	case keysOutcome.err != nil || keysOutcome.notFound:
-		a.unverifiable(orNotFound(keysOutcome), checkDeployKeys)
+	case err != nil:
+		a.unverifiable(err, checkDeployKeys)
 	case len(keys) == 0:
 		a.flag(checkDeployKeys, StatusOK, "", "", "no deploy keys", nil)
 	default:

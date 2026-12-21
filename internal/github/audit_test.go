@@ -13,7 +13,7 @@ import (
 	"io"
 	"maps"
 	"net/http"
-	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -25,6 +25,7 @@ import (
 	"testing"
 
 	"github.com/farcloser/limen/internal/github"
+	"github.com/farcloser/limen/internal/github/githubtest"
 )
 
 const testRepo = "test/repo"
@@ -100,6 +101,18 @@ type stubResponse struct {
 	Times int
 }
 
+// connect is the run's connection, to the server the test started.
+func connect(t *testing.T) *github.Connection {
+	t.Helper()
+
+	conn, err := github.Connect(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return conn
+}
+
 // stubGH starts an API server answering "METHOD path" keys from responses
 // and points the code under test at it (GITHUB_API_URL, with a GH_TOKEN so
 // no gh is asked): anything unlisted errors generically (the unverifiable
@@ -117,16 +130,12 @@ func stubGH(t *testing.T, responses map[string]stubResponse) string {
 
 	var mu sync.Mutex
 
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	githubtest.Serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		defer mu.Unlock()
 
 		serve(w, r, responses, logPath)
 	}))
-	t.Cleanup(server.Close)
-
-	t.Setenv("GITHUB_API_URL", server.URL)
-	t.Setenv("GH_TOKEN", "test")
 
 	// Counted now: a test that calls stubGH again edits the same map.
 	want := map[string]int{}
@@ -238,11 +247,32 @@ func serve(w http.ResponseWriter, r *http.Request, responses map[string]stubResp
 
 		next := pageParamRE.ReplaceAllString(requested, "$1") + separator + "page=" + strconv.Itoa(page+1)
 		next = strings.ReplaceAll(strings.ReplaceAll(next, "?&", "?"), "&&", "&")
-		w.Header().Set("Link", "<http://"+r.Host+"/"+next+`>; rel="next"`)
+		w.Header().Set("Link", "<https://"+r.Host+"/"+next+`>; rel="next"`)
+	}
+
+	body := pages[page-1]
+	if body == "" && r.Method != http.MethodGet {
+		// A write answers with the object it wrote; the client decodes it.
+		body = "{}"
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	_, _ = io.WriteString(w, pages[page-1])
+	_, _ = io.WriteString(w, body)
+}
+
+// secondPage is the call that reads a listing's second page: the client
+// sends a query with its parameters sorted by name.
+func secondPage(call string) string {
+	path, query, _ := strings.Cut(call, "?")
+
+	values, err := url.ParseQuery(query)
+	if err != nil {
+		panic(err)
+	}
+
+	values.Set("page", "2")
+
+	return path + "?" + values.Encode()
 }
 
 // emptyPage is a listing's page with nothing on it, in the shape of its
@@ -351,7 +381,7 @@ func compliantResponses() map[string]stubResponse {
 		"GET repos/test/repo/contents/docs":    {NotFound: true},
 		// The dashboard beside one of Renovate's own pull requests, which the
 		// issues listing returns too: only the issue counts.
-		"GET repos/test/repo/issues?state=open&creator=app%2Frenovate&per_page=100": {
+		"GET repos/test/repo/issues?creator=app%2Frenovate&per_page=100&state=open": {
 			Body: `[{"number":12,"title":"chore(deps): update x","pull_request":{"url":"…"}},{"number":9,"title":"Dependency Dashboard"}]`,
 		},
 		"GET orgs/test":                    {Body: `{"login":"test"}`},
@@ -375,7 +405,7 @@ func findingByCheck(findings []github.Finding, check string) (github.Finding, bo
 func TestAuditCompliant(t *testing.T) { //nolint:paralleltest // serial by design: sets the process environment.
 	stubGH(t, compliantResponses())
 
-	findings, changes := github.Audit(t.Context(), testRepo, nil)
+	findings, changes := connect(t).Audit(t.Context(), testRepo, nil)
 
 	if !github.AllOK(findings) {
 		for _, finding := range findings {
@@ -422,12 +452,12 @@ func TestAuditNonCompliant(t *testing.T) { //nolint:paralleltest // serial by de
 	responses["GET repos/test/repo/rulesets?per_page=100"] = stubResponse{Body: `[]`}
 	// Renovate has pull requests open but no dashboard: a PR count would pass,
 	// the processing check must not.
-	responses["GET repos/test/repo/issues?state=open&creator=app%2Frenovate&per_page=100"] = stubResponse{
+	responses["GET repos/test/repo/issues?creator=app%2Frenovate&per_page=100&state=open"] = stubResponse{
 		Body: `[{"number":12,"title":"chore(deps): update x","pull_request":{"url":"…"}}]`,
 	}
 	stubGH(t, responses)
 
-	findings, changes := github.Audit(t.Context(), testRepo, nil)
+	findings, changes := connect(t).Audit(t.Context(), testRepo, nil)
 
 	wantFail := []string{
 		"merge-methods", "squash-commit-defaults", "delete-branch-on-merge", "auto-merge",
@@ -471,7 +501,7 @@ func TestLegacyBranchProtection(t *testing.T) { //nolint:paralleltest // serial 
 	responses[key] = stubResponse{Body: `{"name":"main","protected":true,"protection":{"enabled":true}}`}
 	stubGH(t, responses)
 
-	findings, changes := github.Audit(t.Context(), testRepo, nil)
+	findings, changes := connect(t).Audit(t.Context(), testRepo, nil)
 
 	finding, _ := findingByCheck(findings, "legacy-branch-protection")
 	if finding.Status != github.StatusAdvisory || !strings.Contains(finding.Message, "main") {
@@ -482,7 +512,7 @@ func TestLegacyBranchProtection(t *testing.T) { //nolint:paralleltest // serial 
 		t.Errorf("an advisory planned %d change(s)", len(changes))
 	}
 
-	findings, _ = github.Audit(t.Context(), testRepo, map[string]string{"legacy-branch-protection": "migrating"})
+	findings, _ = connect(t).Audit(t.Context(), testRepo, map[string]string{"legacy-branch-protection": "migrating"})
 	if finding, _ := findingByCheck(findings, "legacy-branch-protection"); finding.Status != github.StatusOK {
 		t.Errorf("exempted: %v, want ok", finding.Status)
 	}
@@ -491,7 +521,7 @@ func TestLegacyBranchProtection(t *testing.T) { //nolint:paralleltest // serial 
 		responses[key] = unread
 		stubGH(t, responses)
 
-		findings, _ = github.Audit(t.Context(), testRepo, nil)
+		findings, _ = connect(t).Audit(t.Context(), testRepo, nil)
 		if finding, _ := findingByCheck(
 			findings,
 			"legacy-branch-protection",
@@ -520,7 +550,7 @@ func TestCommunityHealthFiles(t *testing.T) { //nolint:paralleltest // serial by
 	}
 	stubGH(t, responses)
 
-	findings, _ := github.Audit(t.Context(), testRepo, nil)
+	findings, _ := connect(t).Audit(t.Context(), testRepo, nil)
 
 	finding, _ := findingByCheck(findings, "community-health-files")
 	if finding.Status != github.StatusAdvisory ||
@@ -530,7 +560,7 @@ func TestCommunityHealthFiles(t *testing.T) { //nolint:paralleltest // serial by
 			finding.Status, finding.Current, finding.Message)
 	}
 
-	findings, _ = github.Audit(t.Context(), testRepo, map[string]string{"community-health-files": "upstream's"})
+	findings, _ = connect(t).Audit(t.Context(), testRepo, map[string]string{"community-health-files": "upstream's"})
 	if finding, _ := findingByCheck(findings, "community-health-files"); finding.Status != github.StatusOK {
 		t.Errorf("exempted: %v, want ok", finding.Status)
 	}
@@ -538,7 +568,7 @@ func TestCommunityHealthFiles(t *testing.T) { //nolint:paralleltest // serial by
 	responses["GET repos/test/repo/contents/.github"] = stubResponse{Fail: true}
 	stubGH(t, responses)
 
-	findings, _ = github.Audit(t.Context(), testRepo, nil)
+	findings, _ = connect(t).Audit(t.Context(), testRepo, nil)
 	if finding, _ := findingByCheck(findings, "community-health-files"); finding.Status != github.StatusUnverifiable {
 		t.Errorf("a failed listing: %v, want unverifiable", finding.Status)
 	}
@@ -552,7 +582,7 @@ func TestCommunityHealthFiles(t *testing.T) { //nolint:paralleltest // serial by
 	}
 	stubGH(t, responses)
 
-	findings, _ = github.Audit(t.Context(), testRepo, nil)
+	findings, _ = connect(t).Audit(t.Context(), testRepo, nil)
 	if finding, _ := findingByCheck(findings, "community-health-files"); finding.Status != github.StatusOK {
 		t.Errorf("names with a second extension: %v (%s), want ok", finding.Status, finding.Current)
 	}
@@ -562,7 +592,7 @@ func TestCommunityHealthFiles(t *testing.T) { //nolint:paralleltest // serial by
 	}
 	stubGH(t, responses)
 
-	findings, _ = github.Audit(t.Context(), testRepo, nil)
+	findings, _ = connect(t).Audit(t.Context(), testRepo, nil)
 	if finding, _ := findingByCheck(findings, "community-health-files"); finding.Status != github.StatusUnverifiable {
 		t.Errorf("a listing at the ceiling: %v, want unverifiable", finding.Status)
 	}
@@ -576,7 +606,7 @@ func TestCommunityHealthFiles(t *testing.T) { //nolint:paralleltest // serial by
 	}
 	stubGH(t, unseen)
 
-	findings, _ = github.Audit(t.Context(), testRepo, nil)
+	findings, _ = connect(t).Audit(t.Context(), testRepo, nil)
 	if finding, _ := findingByCheck(findings, "community-health-files"); finding.Status != github.StatusUnverifiable {
 		t.Errorf("an unread repository: %v, want unverifiable", finding.Status)
 	}
@@ -584,7 +614,7 @@ func TestCommunityHealthFiles(t *testing.T) { //nolint:paralleltest // serial by
 	// The source repository carries the files by definition: none is read.
 	log := stubGH(t, map[string]stubResponse{})
 
-	findings, _ = github.Audit(t.Context(), "test/.github", nil)
+	findings, _ = connect(t).Audit(t.Context(), "test/.github", nil)
 	if finding, _ := findingByCheck(findings, "community-health-files"); finding.Status != github.StatusOK {
 		t.Errorf("the .github repository: %v, want ok", finding.Status)
 	}
@@ -598,7 +628,7 @@ func TestAuditUnverifiable(t *testing.T) { //nolint:paralleltest // serial by de
 	// Everything errors (a token with no access at all).
 	stubGH(t, map[string]stubResponse{})
 
-	findings, changes := github.Audit(t.Context(), testRepo, nil)
+	findings, changes := connect(t).Audit(t.Context(), testRepo, nil)
 
 	if len(changes) != 0 {
 		t.Errorf("unverifiable audit planned %d change(s)", len(changes))
@@ -633,7 +663,7 @@ func TestApplyChanges(t *testing.T) { //nolint:paralleltest // serial by design:
 	responses["GET repos/test/repo/automated-security-fixes"] = stubResponse{Body: `{"enabled": true}`}
 	logPath := stubGH(t, responses)
 
-	_, changes := github.Audit(t.Context(), testRepo, nil)
+	_, changes := connect(t).Audit(t.Context(), testRepo, nil)
 	if len(changes) == 0 {
 		t.Fatal("expected planned changes")
 	}
@@ -682,7 +712,7 @@ func TestRenameDefaultBranch(t *testing.T) { //nolint:paralleltest // serial by 
 	)}
 	logPath := stubGH(t, responses)
 
-	findings, changes := github.Audit(t.Context(), testRepo, nil)
+	findings, changes := connect(t).Audit(t.Context(), testRepo, nil)
 
 	if finding, _ := findingByCheck(findings, "default-branch"); finding.Status != github.StatusFail ||
 		finding.Current != "master" || finding.Desired != "main" {
@@ -723,7 +753,7 @@ func TestOverrideExempts(t *testing.T) { //nolint:paralleltest // serial by desi
 	)}
 	stubGH(t, responses)
 
-	findings, changes := github.Audit(
+	findings, changes := connect(t).Audit(
 		t.Context(),
 		testRepo,
 		map[string]string{"wiki": "hosts the operations runbook"},
@@ -758,7 +788,7 @@ func TestOverrideExemptsKeepsPatchClean(t *testing.T) { //nolint:paralleltest //
 	responses["GET repos/test/repo"] = stubResponse{Body: body}
 	logPath := stubGH(t, responses)
 
-	_, changes := github.Audit(
+	_, changes := connect(t).Audit(
 		t.Context(),
 		testRepo,
 		map[string]string{"wiki": "hosts the operations runbook"},
@@ -802,7 +832,7 @@ func TestWorkflowFixPreservesExemptedField(t *testing.T) {
 	}
 	logPath := stubGH(t, responses)
 
-	_, changes := github.Audit(t.Context(), testRepo, map[string]string{
+	_, changes := connect(t).Audit(t.Context(), testRepo, map[string]string{
 		"actions-workflow-permissions": "release automation pushes tags",
 	})
 
@@ -846,7 +876,7 @@ func TestRulesetsBeyondFirstPage(t *testing.T) { //nolint:paralleltest // serial
 	}
 	stubGH(t, responses)
 
-	findings, changes := github.Audit(t.Context(), testRepo, nil)
+	findings, changes := connect(t).Audit(t.Context(), testRepo, nil)
 
 	for _, check := range []string{"ruleset-default-branch", "ruleset-version-tags"} {
 		if finding, found := findingByCheck(findings, check); !found || finding.Status != github.StatusOK {
@@ -869,12 +899,12 @@ var listPaths = []string{ //nolint:gochecknoglobals // test table.
 	"GET repos/test/repo/collaborators?affiliation=outside&per_page=100",
 	"GET repos/test/repo/hooks?per_page=100",
 	"GET repos/test/repo/keys?per_page=100",
-	"GET repos/test/repo/issues?state=open&creator=app%2Frenovate&per_page=100",
+	"GET repos/test/repo/issues?creator=app%2Frenovate&per_page=100&state=open",
 	"GET repos/test/repo/teams?per_page=100",
 	"GET repos/test/repo/actions/secrets?per_page=100",
 	"GET repos/test/repo/environments?per_page=100",
 	"GET orgs/test/teams?per_page=100",
-	"GET orgs/test-org/members?role=admin&per_page=100",
+	"GET orgs/test-org/members?per_page=100&role=admin",
 	"GET orgs/test-org/hooks?per_page=100",
 	"GET orgs/test-org/teams?per_page=100",
 	"GET orgs/test-org/teams/agents/members?per_page=100",
@@ -896,8 +926,8 @@ func TestEveryListingPaginates(t *testing.T) { //nolint:paralleltest // serial: 
 	maps.Copy(responses, compliantOrgResponses())
 	logPath := stubGH(t, responses)
 
-	github.Audit(t.Context(), testRepo, nil)
-	github.AuditOrg(t.Context(), testOrg, map[string]string{"org-admins": "alice is the org"})
+	connect(t).Audit(t.Context(), testRepo, nil)
+	connect(t).AuditOrg(t.Context(), testOrg, map[string]string{"org-admins": "alice is the org"})
 
 	log, err := os.ReadFile(logPath)
 	if err != nil {
@@ -911,15 +941,15 @@ func TestEveryListingPaginates(t *testing.T) { //nolint:paralleltest // serial: 
 			t.Errorf("listing not read: want a call %q", want)
 		}
 
-		if !slices.Contains(calls, want+"&page=2") {
-			t.Errorf("listing not read whole: want its second page %q", want+"&page=2")
+		if !slices.Contains(calls, secondPage(want)) {
+			t.Errorf("listing not read whole: want its second page %q", secondPage(want))
 		}
 	}
 
 	for _, call := range calls {
 		if strings.HasPrefix(call, "GET ") && strings.Contains(call, "per_page=") &&
 			!strings.Contains(call, "page=2") &&
-			!slices.Contains(calls, call+"&page=2") {
+			!slices.Contains(calls, secondPage(call)) {
 			t.Errorf("a list fetched as one page: %q", call)
 		}
 	}
@@ -1047,7 +1077,7 @@ func TestActionsDisabled(t *testing.T) { //nolint:paralleltest // serial by desi
 	}
 	logPath := stubGH(t, responses)
 
-	findings, changes := github.Audit(t.Context(), testRepo, nil)
+	findings, changes := connect(t).Audit(t.Context(), testRepo, nil)
 
 	finding, found := findingByCheck(findings, "actions-allowed")
 	if !found || finding.Status != github.StatusFail || finding.Current != "disabled" {
@@ -1077,7 +1107,7 @@ func TestForkPRApproval(t *testing.T) { //nolint:paralleltest // serial by desig
 	}
 	logPath := stubGH(t, responses)
 
-	findings, changes := github.Audit(t.Context(), testRepo, nil)
+	findings, changes := connect(t).Audit(t.Context(), testRepo, nil)
 
 	finding, found := findingByCheck(findings, "actions-fork-pr-approval")
 	if !found || finding.Status != github.StatusFail {
@@ -1110,7 +1140,7 @@ func TestActionsAccessLevel(t *testing.T) { //nolint:paralleltest // serial by d
 	// Public repository: not applicable, and the endpoint is never queried.
 	stubGH(t, compliantResponses())
 
-	findings, _ := github.Audit(t.Context(), testRepo, nil)
+	findings, _ := connect(t).Audit(t.Context(), testRepo, nil)
 	if finding, _ := findingByCheck(findings, "actions-access-level"); finding.Status != github.StatusOK {
 		t.Errorf("public repository access level: %v, want ok (not applicable)", finding.Status)
 	}
@@ -1123,7 +1153,7 @@ func TestActionsAccessLevel(t *testing.T) { //nolint:paralleltest // serial by d
 	responses["GET repos/test/repo/actions/permissions/access"] = stubResponse{Body: `{"access_level":"organization"}`}
 	stubGH(t, responses)
 
-	findings, changes := github.Audit(t.Context(), testRepo, nil)
+	findings, changes := connect(t).Audit(t.Context(), testRepo, nil)
 	if finding, _ := findingByCheck(findings, "actions-access-level"); finding.Status != github.StatusFail {
 		t.Errorf("private repository with organization access: %v, want fail", finding.Status)
 	}
@@ -1146,7 +1176,7 @@ func TestCodeScanningOptIn(t *testing.T) { //nolint:paralleltest // serial by de
 	// error, which would surface as unverifiable).
 	stubGH(t, compliantResponses())
 
-	findings, _ := github.Audit(t.Context(), testRepo, nil)
+	findings, _ := connect(t).Audit(t.Context(), testRepo, nil)
 	if finding, _ := findingByCheck(findings, "code-scanning"); finding.Status != github.StatusOK {
 		t.Errorf("not opted in: %v, want ok", finding.Status)
 	}
@@ -1159,7 +1189,7 @@ func TestCodeScanningOptIn(t *testing.T) { //nolint:paralleltest // serial by de
 
 	optIn := map[string]string{"code-scanning": "this repo parses untrusted input"}
 
-	findings, changes := github.Audit(t.Context(), testRepo, optIn)
+	findings, changes := connect(t).Audit(t.Context(), testRepo, optIn)
 	if finding, _ := findingByCheck(findings, "code-scanning"); finding.Status != github.StatusFail {
 		t.Errorf("opted in and not configured: %v, want fail (opt-in must not read as exemption)", finding.Status)
 	}
@@ -1182,7 +1212,7 @@ func TestCodeScanningOptIn(t *testing.T) { //nolint:paralleltest // serial by de
 	responses["GET repos/test/repo/code-scanning/default-setup"] = stubResponse{Body: `{"state":"configured"}`}
 	stubGH(t, responses)
 
-	findings, _ = github.Audit(t.Context(), testRepo, optIn)
+	findings, _ = connect(t).Audit(t.Context(), testRepo, optIn)
 	if finding, _ := findingByCheck(findings, "code-scanning"); finding.Status != github.StatusOK {
 		t.Errorf("opted in and configured: %v, want ok", finding.Status)
 	}
@@ -1196,7 +1226,7 @@ func TestOutsideCollaborators(t *testing.T) { //nolint:paralleltest // serial: s
 	}
 	stubGH(t, responses)
 
-	findings, changes := github.Audit(t.Context(), testRepo, nil)
+	findings, changes := connect(t).Audit(t.Context(), testRepo, nil)
 
 	finding, found := findingByCheck(findings, "outside-collaborators")
 	if !found || finding.Status != github.StatusAdvisory {
@@ -1227,7 +1257,7 @@ func TestRulesetContextPreservation(t *testing.T) { //nolint:paralleltest // ser
 	}
 	logPath := stubGH(t, responses)
 
-	findings, changes := github.Audit(t.Context(), testRepo, nil)
+	findings, changes := connect(t).Audit(t.Context(), testRepo, nil)
 
 	finding, _ := findingByCheck(findings, "ruleset-default-branch")
 	if finding.Status != github.StatusFail {
@@ -1258,7 +1288,7 @@ func TestRulesetContextPreservation(t *testing.T) { //nolint:paralleltest // ser
 // the gate job, the shape every create-path test needs to read as canonical.
 func gateWorkflowResponse() stubResponse {
 	return stubResponse{
-		Body: `{"content":"` + base64.StdEncoding.EncodeToString(
+		Body: `{"type":"file","encoding":"base64","content":"` + base64.StdEncoding.EncodeToString(
 			[]byte("jobs:\n  verify:\n    runs-on: x\n  gate:\n    needs: verify\n"),
 		) + `"}`,
 	}
@@ -1268,7 +1298,7 @@ func gateWorkflowResponse() stubResponse {
 // carries the security job: the lane's one check, required where it exists.
 func securityWorkflowResponse() stubResponse {
 	return stubResponse{
-		Body: `{"content":"` + base64.StdEncoding.EncodeToString(
+		Body: `{"type":"file","encoding":"base64","content":"` + base64.StdEncoding.EncodeToString(
 			[]byte("jobs:\n  security:\n    runs-on: x\n"),
 		) + `"}`,
 	}
@@ -1291,7 +1321,7 @@ func TestRulesetRequiresSecurityWithLane(t *testing.T) {
 	responses["GET repos/test/repo/contents/.github/workflows/security.yaml"] = securityWorkflowResponse()
 	logPath := stubGH(t, responses)
 
-	findings, changes := github.Audit(t.Context(), testRepo, nil)
+	findings, changes := connect(t).Audit(t.Context(), testRepo, nil)
 
 	finding, _ := findingByCheck(findings, "ruleset-default-branch")
 	if finding.Status != github.StatusFail || !strings.Contains(finding.Message, "security") {
@@ -1334,7 +1364,7 @@ func TestRulesetDropsSecurityWithoutLane(t *testing.T) {
 	responses["GET repos/test/repo/contents/.github/workflows/security.yaml"] = stubResponse{NotFound: true}
 	logPath := stubGH(t, responses)
 
-	findings, changes := github.Audit(t.Context(), testRepo, nil)
+	findings, changes := connect(t).Audit(t.Context(), testRepo, nil)
 
 	finding, _ := findingByCheck(findings, "ruleset-default-branch")
 	if finding.Status != github.StatusFail || !strings.Contains(finding.Message, "waits on it forever") {
@@ -1371,7 +1401,7 @@ func TestRulesetCreatesWithSecurityContext(t *testing.T) {
 	responses["GET repos/test/repo/contents/.github/workflows/security.yaml"] = securityWorkflowResponse()
 	logPath := stubGH(t, responses)
 
-	_, changes := github.Audit(t.Context(), testRepo, nil)
+	_, changes := connect(t).Audit(t.Context(), testRepo, nil)
 
 	for _, planned := range changes {
 		if planned.Check == "ruleset-default-branch" {
@@ -1395,7 +1425,7 @@ func TestRulesetCreatesWithSecurityContext(t *testing.T) {
 // pull request waited forever on "Expected". An unreadable ci.yaml (an empty
 // repository) is the same case.
 func TestRulesetNotCreatedWithoutGate(t *testing.T) { //nolint:paralleltest // serial: sets the process environment.
-	noGate := `{"content":"` + base64.StdEncoding.EncodeToString(
+	noGate := `{"type":"file","encoding":"base64","content":"` + base64.StdEncoding.EncodeToString(
 		[]byte("jobs:\n  verify:\n    runs-on: x\n"),
 	) + `"}`
 
@@ -1414,7 +1444,7 @@ func TestRulesetNotCreatedWithoutGate(t *testing.T) { //nolint:paralleltest // s
 		responses["GET repos/test/repo/contents/.github/workflows/ci.yaml"] = workflow
 		logPath := stubGH(t, responses)
 
-		findings, changes := github.Audit(t.Context(), testRepo, nil)
+		findings, changes := connect(t).Audit(t.Context(), testRepo, nil)
 
 		finding, _ := findingByCheck(findings, "ruleset-default-branch")
 		if finding.Status != github.StatusFail {
@@ -1445,11 +1475,13 @@ func TestRulesetNotCreatedWithoutGate(t *testing.T) { //nolint:paralleltest // s
 func TestRulesetKeepsLegacyContextsWithoutGate(t *testing.T) {
 	responses := compliantResponses()
 	responses["GET repos/test/repo/contents/.github/workflows/ci.yaml"] = stubResponse{
-		Body: `{"content":"` + base64.StdEncoding.EncodeToString([]byte("jobs:\n  verify:\n    runs-on: x\n")) + `"}`,
+		Body: `{"type":"file","encoding":"base64","content":"` + base64.StdEncoding.EncodeToString(
+			[]byte("jobs:\n  verify:\n    runs-on: x\n"),
+		) + `"}`,
 	}
 	stubGH(t, responses)
 
-	findings, _ := github.Audit(t.Context(), testRepo, nil)
+	findings, _ := connect(t).Audit(t.Context(), testRepo, nil)
 
 	finding, _ := findingByCheck(findings, "ruleset-default-branch")
 	if finding.Status != github.StatusOK {
@@ -1472,7 +1504,7 @@ func TestRulesetAllowsMergeCommits(t *testing.T) { //nolint:paralleltest // seri
 	responses["GET repos/test/repo/contents/.github/workflows/ci.yaml"] = gateWorkflowResponse()
 	logPath := stubGH(t, responses)
 
-	_, changes := github.Audit(t.Context(), testRepo, nil)
+	_, changes := connect(t).Audit(t.Context(), testRepo, nil)
 
 	for _, planned := range changes {
 		if planned.Check == "ruleset-default-branch" {
@@ -1507,7 +1539,7 @@ func TestRulesetCreatesSingleGateContext(t *testing.T) { //nolint:paralleltest /
 	responses["GET repos/test/repo/contents/.github/workflows/ci.yaml"] = gateWorkflowResponse()
 	logPath := stubGH(t, responses)
 
-	findings, changes := github.Audit(t.Context(), testRepo, nil)
+	findings, changes := connect(t).Audit(t.Context(), testRepo, nil)
 
 	finding, _ := findingByCheck(findings, "ruleset-default-branch")
 	if finding.Status != github.StatusFail {
@@ -1547,7 +1579,7 @@ func TestRulesetRequiresSignatures(t *testing.T) { //nolint:paralleltest // seri
 	}
 	logPath := stubGH(t, responses)
 
-	findings, changes := github.Audit(t.Context(), testRepo, nil)
+	findings, changes := connect(t).Audit(t.Context(), testRepo, nil)
 
 	finding, _ := findingByCheck(findings, "ruleset-default-branch")
 	if finding.Status != github.StatusFail {
@@ -1581,7 +1613,7 @@ func TestRulesetEmptyContextsFail(t *testing.T) { //nolint:paralleltest // seria
 	}
 	stubGH(t, responses)
 
-	findings, _ := github.Audit(t.Context(), testRepo, nil)
+	findings, _ := connect(t).Audit(t.Context(), testRepo, nil)
 
 	finding, _ := findingByCheck(findings, "ruleset-default-branch")
 	if finding.Status != github.StatusFail {
@@ -1605,7 +1637,7 @@ func TestRulesetKeptApprovalsFixed(t *testing.T) { //nolint:paralleltest // seri
 	}
 	logPath := stubGH(t, responses)
 
-	findings, changes := github.Audit(t.Context(), testRepo, nil)
+	findings, changes := connect(t).Audit(t.Context(), testRepo, nil)
 
 	finding, _ := findingByCheck(findings, "ruleset-default-branch")
 	if finding.Status != github.StatusFail || !strings.Contains(finding.Current, "dismiss stale reviews") {
@@ -1644,7 +1676,7 @@ func TestRulesetStaleShapeReconciled(t *testing.T) { //nolint:paralleltest // se
 	}
 	logPath := stubGH(t, responses)
 
-	findings, changes := github.Audit(t.Context(), testRepo, nil)
+	findings, changes := connect(t).Audit(t.Context(), testRepo, nil)
 
 	finding, _ := findingByCheck(findings, "ruleset-default-branch")
 	if finding.Status != github.StatusFail {
@@ -1693,7 +1725,7 @@ func TestRulesetApprovalDriftFails(t *testing.T) { //nolint:paralleltest // seri
 	}
 	stubGH(t, responses)
 
-	findings, changes := github.Audit(t.Context(), testRepo, nil)
+	findings, changes := connect(t).Audit(t.Context(), testRepo, nil)
 
 	finding, _ := findingByCheck(findings, "ruleset-default-branch")
 	if finding.Status != github.StatusFail {
@@ -1728,7 +1760,7 @@ func TestRulesetApprovalAbsentFails(t *testing.T) { //nolint:paralleltest // ser
 	}
 	stubGH(t, responses)
 
-	findings, _ := github.Audit(t.Context(), testRepo, nil)
+	findings, _ := connect(t).Audit(t.Context(), testRepo, nil)
 
 	if finding, _ := findingByCheck(findings, "ruleset-default-branch"); finding.Status != github.StatusFail {
 		t.Fatalf("an unreported approval count: %v, want fail", finding.Status)
@@ -1748,7 +1780,7 @@ func TestRulesetMergeMethodDriftFails(t *testing.T) { //nolint:paralleltest // s
 	}
 	stubGH(t, responses)
 
-	findings, changes := github.Audit(t.Context(), testRepo, nil)
+	findings, changes := connect(t).Audit(t.Context(), testRepo, nil)
 
 	finding, _ := findingByCheck(findings, "ruleset-default-branch")
 	if finding.Status != github.StatusFail {
@@ -1788,7 +1820,7 @@ func TestDependabotAlerts404WithoutAdmin(t *testing.T) {
 
 	stubGH(t, responses)
 
-	findings, changes := github.Audit(t.Context(), "test/repo", nil)
+	findings, changes := connect(t).Audit(t.Context(), "test/repo", nil)
 
 	finding, found := findingByCheck(findings, "dependabot-alerts")
 	if !found || finding.Status != github.StatusUnverifiable {
@@ -1814,7 +1846,7 @@ func TestDependabotAlerts404WithAdmin(t *testing.T) {
 
 	stubGH(t, responses)
 
-	findings, _ := github.Audit(t.Context(), "test/repo", nil)
+	findings, _ := connect(t).Audit(t.Context(), "test/repo", nil)
 
 	finding, found := findingByCheck(findings, "dependabot-alerts")
 	if !found || finding.Status != github.StatusFail {
@@ -1835,7 +1867,7 @@ func TestRulesetTagsWithoutBypassFails(t *testing.T) {
 	}
 	logPath := stubGH(t, responses)
 
-	findings, changes := github.Audit(t.Context(), testRepo, nil)
+	findings, changes := connect(t).Audit(t.Context(), testRepo, nil)
 
 	finding, _ := findingByCheck(findings, "ruleset-version-tags")
 	if finding.Status != github.StatusFail {
@@ -1868,7 +1900,7 @@ func TestRulesetExtraBypassActorFails(t *testing.T) {
 	}
 	stubGH(t, responses)
 
-	findings, _ := github.Audit(t.Context(), testRepo, nil)
+	findings, _ := connect(t).Audit(t.Context(), testRepo, nil)
 
 	finding, _ := findingByCheck(findings, "ruleset-version-tags")
 	if finding.Status != github.StatusFail {
@@ -1887,7 +1919,7 @@ func TestRulesetBypassHiddenIsUnverifiable(t *testing.T) {
 	}
 	stubGH(t, responses)
 
-	findings, changes := github.Audit(t.Context(), testRepo, nil)
+	findings, changes := connect(t).Audit(t.Context(), testRepo, nil)
 
 	finding, _ := findingByCheck(findings, "ruleset-version-tags")
 	if finding.Status != github.StatusUnverifiable {
@@ -1914,7 +1946,7 @@ func TestRepoAllowlistNamesLimen(t *testing.T) {
 	responses["PUT repos/test/repo/actions/permissions/selected-actions"] = stubResponse{}
 	logPath := stubGH(t, responses)
 
-	findings, changes := github.Audit(t.Context(), testRepo, nil)
+	findings, changes := connect(t).Audit(t.Context(), testRepo, nil)
 
 	finding, _ := findingByCheck(findings, "actions-allowed")
 	if finding.Status != github.StatusFail ||
@@ -1956,7 +1988,7 @@ func TestFarcloserNeedsNoPattern(t *testing.T) {
 		responses["GET orgs/farcloser/teams?per_page=100"] = stubResponse{Body: `[{"slug":"agents"}]`}
 		stubGH(t, responses)
 
-		findings, changes := github.Audit(t.Context(), "farcloser/thing", nil)
+		findings, changes := connect(t).Audit(t.Context(), "farcloser/thing", nil)
 
 		if finding, _ := findingByCheck(findings, "actions-allowed"); finding.Status != github.StatusOK {
 			t.Errorf("%s in farcloser: %v (%s), want ok", name, finding.Status, finding.Message)

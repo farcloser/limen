@@ -1,5 +1,6 @@
-// Tests for the transport's own behaviour: the rate limit retried once,
-// bounded; a server fault reported, not retried.
+// Tests for what the connection asks of its transport: the rate limit
+// waited for once, bounded; a server fault reported, not asked again; the
+// headers every call carries.
 
 package github_test
 
@@ -7,14 +8,14 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"net/http/httptest"
-	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/farcloser/limen/internal/github"
+	"go.farcloser.world/fragglerock"
+
+	"github.com/farcloser/limen/internal/github/githubtest"
 )
 
 // rateLimitedServer answers the organization's repository listing with the
@@ -24,7 +25,7 @@ func rateLimitedServer(t *testing.T, status int, headers map[string]string) *ato
 
 	var calls atomic.Int32
 
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	githubtest.Serve(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		if calls.Add(1) == 1 {
 			for name, value := range headers {
 				w.Header().Set(name, value)
@@ -38,10 +39,6 @@ func rateLimitedServer(t *testing.T, status int, headers map[string]string) *ato
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`[{"name":"alpha","archived":false}]`))
 	}))
-	t.Cleanup(server.Close)
-
-	t.Setenv("GITHUB_API_URL", server.URL)
-	t.Setenv("GH_TOKEN", "test")
 
 	return &calls
 }
@@ -60,7 +57,7 @@ func TestRateLimitRetriedOnce(t *testing.T) { //nolint:paralleltest // serial: s
 	} {
 		calls := rateLimitedServer(t, tc.status, tc.headers)
 
-		repos, err := github.OrgRepos(t.Context(), testOrg)
+		repos, err := connect(t).OrgRepos(t.Context(), testOrg)
 		if err != nil {
 			t.Fatalf("%s: OrgRepos: %v", name, err)
 		}
@@ -77,7 +74,7 @@ func TestServerFaultIsReported(t *testing.T) { //nolint:paralleltest // serial: 
 	for name, status := range map[string]int{"500": http.StatusInternalServerError, "403": http.StatusForbidden} {
 		calls := rateLimitedServer(t, status, nil)
 
-		_, err := github.OrgRepos(t.Context(), testOrg)
+		_, err := connect(t).OrgRepos(t.Context(), testOrg)
 		if err == nil || !strings.Contains(err.Error(), "slow down") || calls.Load() != 1 {
 			t.Errorf("%s: err %v after %d calls, want GitHub's message after one call", name, err, calls.Load())
 		}
@@ -85,44 +82,55 @@ func TestServerFaultIsReported(t *testing.T) { //nolint:paralleltest // serial: 
 }
 
 // TestRateLimitRetriedOnceOnly: a limit that does not lift is reported after
-// the one retry, as GitHub's status, not waited on again.
+// the one retry, as GitHub's refusal, not waited on again.
+//
+//nolint:paralleltest // serial by design: sets the process environment.
 func TestRateLimitRetriedOnceOnly(t *testing.T) {
 	var calls atomic.Int32
 
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	githubtest.Serve(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		calls.Add(1)
 		w.Header().Set("Retry-After", "1")
 		http.Error(w, `{"message":"slow down"}`, http.StatusTooManyRequests)
 	}))
-	t.Cleanup(server.Close)
-	t.Setenv("GITHUB_API_URL", server.URL)
-	t.Setenv("GH_TOKEN", "test")
 
-	_, err := github.OrgRepos(t.Context(), testOrg)
-	if err == nil || !strings.Contains(err.Error(), "HTTP 429") || calls.Load() != 2 {
-		t.Errorf("err %v after %d calls, want HTTP 429 after exactly two", err, calls.Load())
+	_, err := connect(t).OrgRepos(t.Context(), testOrg)
+	if !errors.Is(err, fragglerock.ErrRateLimited) || calls.Load() != 2 {
+		t.Errorf("err %v after %d calls, want the rate limit after exactly two", err, calls.Load())
 	}
 }
 
-// TestRateLimitWaitIsCancellable: a long Retry-After is waited out only while
-// the run lives; a cancelled context ends the wait at once.
-func TestRateLimitWaitIsCancellable(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Retry-After", "3600")
-		http.Error(w, `{"message":"slow down"}`, http.StatusTooManyRequests)
-	}))
-	t.Cleanup(server.Close)
-	t.Setenv("GITHUB_API_URL", server.URL)
-	t.Setenv("GH_TOKEN", "test")
+// TestRateLimitWaitIsBounded: a wait longer than the connection makes, and
+// one the run has no time left for, are not begun: the refusal is the
+// answer, at once.
+func TestRateLimitWaitIsBounded(t *testing.T) { //nolint:paralleltest // serial: sets the process environment.
+	for name, tc := range map[string]struct {
+		retryAfter string
+		deadline   time.Duration
+	}{
+		"an hour asked":           {"3600", time.Minute},
+		"more than the run has":   {"30", 200 * time.Millisecond},
+		"the bound, and a second": {"61", time.Minute},
+	} {
+		var calls atomic.Int32
 
-	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
-	defer cancel()
+		githubtest.Serve(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			calls.Add(1)
+			w.Header().Set("Retry-After", tc.retryAfter)
+			http.Error(w, `{"message":"slow down"}`, http.StatusTooManyRequests)
+		}))
 
-	started := time.Now()
+		ctx, cancel := context.WithTimeout(t.Context(), tc.deadline)
+		started := time.Now()
 
-	_, err := github.OrgRepos(ctx, testOrg)
-	if !errors.Is(err, context.DeadlineExceeded) || time.Since(started) > 5*time.Second {
-		t.Errorf("err %v after %s, want the context's deadline within a moment", err, time.Since(started))
+		_, err := connect(t).OrgRepos(ctx, testOrg)
+
+		cancel()
+
+		if !errors.Is(err, fragglerock.ErrRateLimited) || calls.Load() != 1 || time.Since(started) > 5*time.Second {
+			t.Errorf("%s: err %v after %d calls and %s, want the rate limit at once, asked one time",
+				name, err, calls.Load(), time.Since(started))
+		}
 	}
 }
 
@@ -132,17 +140,15 @@ func TestRateLimitWaitIsCancellable(t *testing.T) {
 func TestRequestHeaders(t *testing.T) {
 	var seen http.Header
 
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	githubtest.Serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		seen = r.Header.Clone()
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`[]`))
 	}))
-	t.Cleanup(server.Close)
-	t.Setenv("GITHUB_API_URL", server.URL)
 	t.Setenv("GH_TOKEN", "from-gh")
 	t.Setenv("GITHUB_TOKEN", "from-actions")
 
-	if _, err := github.OrgRepos(t.Context(), testOrg); err != nil {
+	if _, err := connect(t).OrgRepos(t.Context(), testOrg); err != nil {
 		t.Fatal(err)
 	}
 
@@ -155,45 +161,5 @@ func TestRequestHeaders(t *testing.T) {
 		if got := seen.Get(name); got != want {
 			t.Errorf("%s = %q, want %q", name, got, want)
 		}
-	}
-}
-
-// TestRefusalMessageIsCapped: GitHub's message rides in the error, capped so
-// a finding stays a sentence.
-func TestRefusalMessageIsCapped(t *testing.T) {
-	long := strings.Repeat("x", 300)
-
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		http.Error(w, `{"message":"`+long+`"}`, http.StatusForbidden)
-	}))
-	t.Cleanup(server.Close)
-	t.Setenv("GITHUB_API_URL", server.URL)
-	t.Setenv("GH_TOKEN", "test")
-
-	_, err := github.OrgRepos(t.Context(), testOrg)
-	if err == nil || !strings.Contains(err.Error(), "…") || strings.Contains(err.Error(), long) {
-		t.Errorf("err %v, want the message cut with an ellipsis", err)
-	}
-}
-
-// TestListPastTheCapIsAnError: a list that keeps naming a next page past the
-// hundred followed is an error, never a truncated inventory.
-func TestListPastTheCapIsAnError(t *testing.T) {
-	var calls atomic.Int32
-
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		calls.Add(1)
-		w.Header().Set("Link", "<http://"+r.Host+"/orgs/test-org/repos?per_page=100&type=all&page="+
-			strconv.Itoa(int(calls.Load())+1)+`>; rel="next"`)
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`[{"name":"r","archived":false}]`))
-	}))
-	t.Cleanup(server.Close)
-	t.Setenv("GITHUB_API_URL", server.URL)
-	t.Setenv("GH_TOKEN", "test")
-
-	_, err := github.OrgRepos(t.Context(), testOrg)
-	if err == nil || !strings.Contains(err.Error(), "runs past the pages followed") || calls.Load() != 100 {
-		t.Errorf("err %v after %d calls, want the cap named after a hundred pages", err, calls.Load())
 	}
 }

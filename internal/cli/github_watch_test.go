@@ -8,11 +8,12 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/farcloser/limen/internal/github/githubtest"
 )
 
 // The three states GitHub keeps of an account and a repository.
@@ -54,7 +55,7 @@ func newWatched(t *testing.T) *watched {
 		orgs: map[string][]string{}, archived: map[string]bool{}, state: map[string]string{},
 	}
 
-	server := httptest.NewServer(http.HandlerFunc(rig.serve))
+	server := githubtest.Serve(t, http.HandlerFunc(rig.serve))
 	t.Cleanup(server.Close)
 	t.Setenv("GITHUB_API_URL", server.URL)
 	t.Setenv("GH_TOKEN", "test")

@@ -51,15 +51,21 @@ limen github fix   [--repo owner/name | --org name [--all-repos]] [-json] [--yes
 
 ### Transport: HTTP in-process, identity from `gh`
 
-limen calls the REST API itself (`net/http`, one connection pool, Link-header pagination,
-one bounded retry on a rate limit). `gh auth` owns identity: the token is `GH_TOKEN` or
+limen calls the REST API in-process through `go.farcloser.world/fragglerock/github`, the
+typed client the organisation's Go code shares: it owns the paths, the answers' shapes, the
+Link-header pagination and the errors' classes, over one `xhttp` connection pool that
+retries a rate limit once, bounded. `internal/github` holds what is limen's: the baseline,
+the checks, the fixes. `gh auth` owns identity: the token is `GH_TOKEN` or
 `GITHUB_TOKEN` from the environment, else `gh auth token` from the `gh` on the hermetic
 PATH, asked once; limen stores no credential, and the same run works on a laptop and in CI.
 `gh` keeps the attestation verification (`gh attestation verify`, `gh release verify-asset`).
 Decided after measuring the first transport, `gh api` per call: 34 processes and TLS
 handshakes for one repository, 0.44 s each, 16 s an audit; in-process the same audit is a
-couple of seconds. The tests run against an in-package HTTP server (`GITHUB_API_URL`), so the
-rule set is tested against canned responses without a network.
+couple of seconds. The tests run against a local HTTPS server: `GITHUB_API_URL` names the
+API's root and `SSL_CERT_FILE` a PEM file of the roots to trust in place of the system's (the
+client refuses cleartext), so the rule set is tested against canned responses without a
+network. The two variables are the same ones a GitHub Enterprise Server behind a private
+authority needs.
 
 ### The baseline: floor semantics, embedded, arguable
 

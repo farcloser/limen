@@ -3,15 +3,14 @@ package github
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"errors"
 	"fmt"
-	"net/http"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	api "go.farcloser.world/fragglerock/github"
 
 	"github.com/farcloser/limen/internal/signers"
 )
@@ -108,11 +107,11 @@ func NewSignerRetirement(fingerprint, validBefore string) (SignerRetirement, err
 // Plan reads, in each repository, the allowed-signers file of the default
 // branch and what an earlier run left, and returns one step per repository,
 // in the order given. Nothing is written.
-func (r SignerRetirement) Plan(ctx context.Context, repos []string) []SignerStep {
+func (r SignerRetirement) Plan(ctx context.Context, conn *Connection, repos []string) []SignerStep {
 	steps := make([]SignerStep, 0, len(repos))
 
 	for _, repo := range repos {
-		steps = append(steps, planRetirement(ctx, repo, r))
+		steps = append(steps, planRetirement(ctx, conn.repository(repo), r))
 	}
 
 	return steps
@@ -158,58 +157,15 @@ func (r SignerRetirement) body() string {
 		"Opened by `limen github signers rollout`, which makes this edit in every repository that lists the key.\n"
 }
 
-// repoFacts is what the rollout reads of GET /repos/{owner}/{repo}.
-type repoFacts struct {
-	DefaultBranch string `json:"default_branch"`
-	SSHURL        string `json:"ssh_url"`
-	Archived      bool   `json:"archived"`
-}
-
-// fileContent is GET /repos/{owner}/{repo}/contents/{path} for a file.
-type fileContent struct {
-	Content  string `json:"content"`
-	Encoding string `json:"encoding"`
-}
-
-// pullRequest is what the rollout reads of a pull request.
-type pullRequest struct {
-	HTMLURL string   `json:"html_url"`
-	Head    pullHead `json:"head"`
-	Number  int      `json:"number"`
-}
-
-// pullHead is where a pull request comes from: the commit, and the
-// repository that holds its branch.
-type pullHead struct {
-	SHA  string   `json:"sha"`
-	Repo headRepo `json:"repo"`
-}
-
-// headRepo names the repository of a pull request's head.
-type headRepo struct {
-	FullName string `json:"full_name"`
-}
-
-// comparison is what the rollout reads of
-// GET /repos/{owner}/{repo}/compare/{base}...{head}.
-type comparison struct {
-	AheadBy int `json:"ahead_by"`
-}
-
 // planRetirement judges one repository.
-func planRetirement(ctx context.Context, repo string, retire SignerRetirement) SignerStep {
-	step := SignerStep{Repo: repo}
-	api := repoClient(repo)
+func planRetirement(ctx context.Context, target client, retire SignerRetirement) SignerStep {
+	step := SignerStep{Repo: target.slug()}
 
-	var facts repoFacts
+	facts, err := target.read.Repository(ctx, target.owner, target.repo)
 
-	switch outcome := api.getJSON(ctx, "", &facts); {
-	case outcome.err != nil:
-		step.Err = outcome.err
-
-		return step
-	case outcome.notFound:
-		step.Err = fmt.Errorf("%w: no such repository, or the token does not see it", errEndpointNotFound)
+	switch {
+	case err != nil:
+		step.Err = err
 
 		return step
 	case facts.Archived:
@@ -218,7 +174,7 @@ func planRetirement(ctx context.Context, repo string, retire SignerRetirement) S
 		return step
 	}
 
-	list, found, err := signersOf(ctx, api, facts.DefaultBranch)
+	list, found, err := signersOf(ctx, target, facts.DefaultBranch)
 	if err != nil {
 		step.Err = err
 
@@ -252,45 +208,45 @@ func planRetirement(ctx context.Context, repo string, retire SignerRetirement) S
 
 	step.Listed = true
 
-	return planPullRequest(ctx, step, api, facts, retire)
+	return planPullRequest(ctx, step, target, facts, retire)
 }
 
 // planPullRequest finds what an earlier run left for a repository that
 // needs the edit, and plans what is still missing.
 func planPullRequest(
-	ctx context.Context, step SignerStep, api client, facts repoFacts, retire SignerRetirement,
+	ctx context.Context, step SignerStep, target client, facts *api.Repository, retire SignerRetirement,
 ) SignerStep {
 	branch := retire.branch()
 
-	pushed := api.api(ctx, methodGet, "/git/ref/heads/"+branch, nil)
-	if pushed.err != nil {
-		step.Err = pushed.err
+	_, err := target.read.Ref(ctx, target.owner, target.repo, "heads/"+branch)
 
-		return step
-	}
-
-	if pushed.notFound {
+	switch {
+	case absent(err):
 		step.Summary = "open a pull request"
 		step.apply = func(ctx context.Context) (string, error) {
-			tip, err := pushRetirement(ctx, facts, retire)
-			if err != nil {
-				return "", err
+			tip, refusal := pushRetirement(ctx, facts, retire)
+			if refusal != nil {
+				return "", refusal
 			}
 
-			return openRetirement(ctx, api, facts.DefaultBranch, retire, tip)
+			return openRetirement(ctx, target, facts.DefaultBranch, retire, tip)
 		}
 
 		return step
+	case err != nil:
+		step.Err = err
+
+		return step
 	}
 
-	opened, err := openPullRequest(ctx, api, step.Repo, branch)
+	opened, err := openPullRequest(ctx, target, branch)
 	if err != nil {
 		step.Err = err
 
 		return step
 	}
 
-	tip, err := heldBranch(ctx, api, facts, retire)
+	tip, err := heldBranch(ctx, target, facts, retire)
 
 	switch {
 	case err != nil && opened != "":
@@ -303,7 +259,7 @@ func planPullRequest(
 		// A run that pushed and was stopped before it opened one.
 		step.Summary = "open the pull request of the branch an earlier run pushed (" + branch + ")"
 		step.apply = func(ctx context.Context) (string, error) {
-			return openRetirement(ctx, api, facts.DefaultBranch, retire, tip)
+			return openRetirement(ctx, target, facts.DefaultBranch, retire, tip)
 		}
 	}
 
@@ -312,24 +268,17 @@ func planPullRequest(
 
 // openPullRequest is the URL of the open pull request of the repository's
 // own branch of that name, or "" when it has none.
-func openPullRequest(ctx context.Context, api client, repo, branch string) (string, error) {
-	owner, _, _ := strings.Cut(repo, "/")
-
-	var open []pullRequest
-
-	query := "/pulls?state=open&per_page=100&head=" + url.QueryEscape(owner+":"+branch)
-
-	switch outcome := api.getJSONAllPages(ctx, query, &open); {
-	case outcome.err != nil:
-		return "", outcome.err
-	case outcome.notFound:
-		return "", errEndpointNotFound
+func openPullRequest(ctx context.Context, target client, branch string) (string, error) {
+	open, err := target.read.OpenPullRequests(ctx, target.owner, target.repo, target.owner+":"+branch)
+	if err != nil {
+		return "", err //nolint:wrapcheck // the client's error names the call.
 	}
 
 	// The filter is by owner: a fork the same owner holds answers to it too.
-	// GitHub's names do not mind case, and answers in its own.
+	// GitHub's names do not mind case, and answers in its own. A head whose
+	// repository is gone is no branch of this one.
 	for _, pull := range open {
-		if strings.EqualFold(pull.Head.Repo.FullName, repo) {
+		if pull.Head.Repo != nil && strings.EqualFold(pull.Head.Repo.FullName, target.slug()) {
 			return pull.HTMLURL, nil
 		}
 	}
@@ -343,7 +292,9 @@ func openPullRequest(ctx context.Context, api client, repo, branch string) (stri
 // retiring the key makes of the file before it, and whose signature that
 // file accepts. Anything else is errNotARollout, with what differs. The
 // clone comes first and every question after it is of the commit cloned.
-func heldBranch(ctx context.Context, api client, facts repoFacts, retire SignerRetirement) (string, error) {
+func heldBranch(
+	ctx context.Context, target client, facts *api.Repository, retire SignerRetirement,
+) (string, error) {
 	branch := retire.branch()
 	refuse := func(why string, args ...any) (string, error) {
 		return "", fmt.Errorf("the branch %s %w: %s", branch, errNotARollout, fmt.Sprintf(why, args...))
@@ -373,13 +324,9 @@ func heldBranch(ctx context.Context, api client, facts repoFacts, retire SignerR
 
 	// The commit cloned, by its name and not the branch's: everything below
 	// is said of that commit, and the branch may be pushed to at any moment.
-	var ahead comparison
-
-	switch outcome := api.getJSON(ctx, "/compare/"+facts.DefaultBranch+"..."+tip, &ahead); {
-	case outcome.err != nil:
-		return "", outcome.err
-	case outcome.notFound:
-		return "", errEndpointNotFound
+	ahead, err := target.read.Compare(ctx, target.owner, target.repo, facts.DefaultBranch, tip)
+	if err != nil {
+		return "", err //nolint:wrapcheck // the client's error names the call.
 	}
 
 	switch {
@@ -448,33 +395,17 @@ func sameEdit(ctx context.Context, clone string, retire SignerRetirement) error 
 
 // signersOf reads the allowed-signers file of a branch; found is false when
 // the branch has none.
-func signersOf(ctx context.Context, api client, branch string) (list signers.List, found bool, err error) {
-	var file fileContent
+func signersOf(ctx context.Context, target client, branch string) (list signers.List, found bool, err error) {
+	file, err := target.read.File(ctx, target.owner, target.repo, signers.File, branch)
 
-	path := "/contents/" + signers.File + "?ref=" + url.QueryEscape(branch)
-
-	switch outcome := api.getJSON(ctx, path, &file); {
-	case outcome.err != nil:
-		return signers.List{}, false, outcome.err
-	case outcome.notFound:
+	switch {
+	case absent(err):
 		return signers.List{}, false, nil
+	case err != nil:
+		return signers.List{}, false, err //nolint:wrapcheck // the client's error names the call.
 	}
 
-	if file.Encoding != "base64" {
-		return signers.List{}, false, fmt.Errorf(
-			"%w: %s comes back as %q, not base64",
-			errAPI,
-			signers.File,
-			file.Encoding,
-		)
-	}
-
-	text, err := base64.StdEncoding.DecodeString(file.Content)
-	if err != nil {
-		return signers.List{}, false, fmt.Errorf("%s: decoding what the API returned: %w", signers.File, err)
-	}
-
-	list, err = signers.Parse(string(text))
+	list, err = signers.Parse(string(file.Content))
 	if err != nil {
 		return signers.List{}, false, fmt.Errorf("%s: %w", signers.File, err)
 	}
@@ -487,7 +418,7 @@ func signersOf(ctx context.Context, api client, branch string) (list signers.Lis
 // and signed off by whoever runs this, with their git as it is configured.
 // Nothing is pushed unless the repository's own file accepts the signature,
 // which is what its lint will ask. It returns the commit pushed.
-func pushRetirement(ctx context.Context, facts repoFacts, retire SignerRetirement) (string, error) {
+func pushRetirement(ctx context.Context, facts *api.Repository, retire SignerRetirement) (string, error) {
 	scratch, err := os.MkdirTemp("", "limen-rollout-*")
 	if err != nil {
 		return "", fmt.Errorf("a directory to clone into: %w", err)
@@ -589,18 +520,17 @@ func acceptedBy(ctx context.Context, clone string, retire SignerRetirement) erro
 // openRetirement opens the pull request of the branch, whose tip was held
 // to the rollout's own, and labels it. A pull request GitHub opened on
 // another commit is an error: the branch was pushed to in between.
-func openRetirement(ctx context.Context, api client, base string, retire SignerRetirement, tip string) (string, error) {
-	payload := map[string]any{
-		"title": retire.title(),
-		"head":  retire.branch(),
-		"base":  base,
-		"body":  retire.body(),
-	}
-
-	var opened pullRequest
-
-	if err := api.createJSON(ctx, "/pulls", payload, &opened); err != nil {
-		return "", err
+func openRetirement(
+	ctx context.Context, target client, base string, retire SignerRetirement, tip string,
+) (string, error) {
+	opened, err := target.write.CreatePullRequest(ctx, target.owner, target.repo, api.NewPullRequest{
+		Title: retire.title(),
+		Head:  retire.branch(),
+		Base:  base,
+		Body:  retire.body(),
+	})
+	if err != nil {
+		return "", err //nolint:wrapcheck // the client's error names the call.
 	}
 
 	if opened.Head.SHA != tip {
@@ -608,8 +538,8 @@ func openRetirement(ctx context.Context, api client, base string, retire SignerR
 			errBranchMoved, opened.HTMLURL, opened.Head.SHA, tip)
 	}
 
-	labels := map[string]any{"labels": []string{retireLabel}}
-	if err := api.writeJSON(ctx, http.MethodPost, fmt.Sprintf("/issues/%d/labels", opened.Number), labels); err != nil {
+	err = target.write.AddLabels(ctx, target.owner, target.repo, opened.Number, []string{retireLabel})
+	if err != nil {
 		return "", fmt.Errorf("opened %s, without its %q label, which no later run sets: %w",
 			opened.HTMLURL, retireLabel, err)
 	}
