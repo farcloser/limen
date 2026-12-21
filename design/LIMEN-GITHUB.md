@@ -101,8 +101,8 @@ The file rules have ok/fail; settings need four:
 | advisory | below the floor but never auto-fixed (people, keys, hooks — anything whose removal could lock someone out or break production) |
 | unverifiable | the API cannot answer under this token/plan (fine-grained gaps, Enterprise-gated endpoints) — reported distinctly, never counted as ok |
 
-`unverifiable` is non-negotiable: "what cannot be verified does not pass" is the aqua
-rule's phrasing, and silently skipping unqueryable settings would fake compliance.
+`unverifiable` is non-negotiable: what cannot be verified does not pass, and silently
+skipping unqueryable settings would fake compliance.
 
 ### Fix safety model
 
@@ -114,7 +114,7 @@ rule's phrasing, and silently skipping unqueryable settings would fake complianc
   human; the team and its members stay human work). Decided 2026-09-06, after every
   hand-created repository failed the bot's first push.
 - Fixes are minimal PATCHes (only the non-compliant fields), idempotent, and re-checked
-  after application (same pattern as `remediateAqua`'s post-check).
+  after application.
 - Drift direction matters: settings drift *back* when humans click. The companion is a
   scheduled audit workflow (`limen github check` on a cadence, failing loudly), not built:
   https://github.com/farcloser/limen/issues/507.
@@ -381,7 +381,7 @@ Proposed use — high leverage, pure limen-shape:
    `limen github check --repo` verifies the **effective** community profile via
    `GET /repos/{o}/{r}/community/profile` (which accounts for the fallback), so a repo
    that shadows the org file with a *weaker* one is caught.
-3. Workflow templates: publish `ci.yaml`/`release.yaml`/`update-aqua-checksum.yaml` as
+3. Workflow templates: publish `ci.yaml`/`release.yaml`/`relock.yaml` as
    org workflow templates too. This does **not** replace content-pinning (templates are
    copy-on-create, drift-prone) — pinning stays the enforcement; templates are the
    discoverability layer for repos not yet under limen.
@@ -437,7 +437,7 @@ decision 8 no longer exists).
    tree checks for the file-rule engine, not API checks.
 7. **The org `.github` repository**: a limen-managed repository like any other, carrying
    the community health fallback; its org-side checks are O7.
-8. **Bump-PR push credential**: none. The `update-aqua-checksum` workflow pushes its fix-up
+8. **Bump-PR push credential**: none. The `relock` workflow pushes its fix-up
    with the run's own token, which starts no run, and then approves the pull request's runs
    awaiting approval with the same token (`actions: write`); the checks report on the new
    head. The first version was a per-org GitHub App (`limen-ci-<org>`, registered by `limen

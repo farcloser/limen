@@ -63,10 +63,10 @@ the interface (`just do release`); this chapter is its rules and its lanes.
     `--certificate-identity-regexp` together with `--certificate-github-workflow-repository
     <owner>/<repo>` and `--certificate-github-workflow-ref refs/tags/<tag>`, and gh is given
     `--source-ref refs/tags/<tag>` beside the repository and the signer. The commands are
-    written out above `signs:` in [.release-go.yaml](../.release-go.yaml). A `pins.yaml` entry
-    is held to the same, whatever signed: one verified by attestation names the repository,
-    the signer and the ref, and one whose sums GitHub Actions signed the repository and the
-    ref, or it is refused ([tooling.md](tooling.md), "Pinned artifacts beyond aqua").
+    written out above `signs:` in [.release-go.yaml](../.release-go.yaml). An entry of a
+    hermetic manifest is held to the same, whatever signed: its evidence names the
+    repository, the ref and the signing workflow, and hermetic holds every platform's file
+    to it when it writes the lock, or writes none ([tooling.md](tooling.md)).
     The signature is goreleaser's `signs:` section, limen's inside `.release-go.yaml`: it
     runs `just do release-sign`, which retries the cosign call a dropped connection to
     Fulcio fails, since cosign does not; `limen check` fails any other section, `limen fix`

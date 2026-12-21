@@ -10,44 +10,6 @@ A bug in something we forked is not listed here. It belongs to the fork, in its
 `UPSTREAM.md` ([forks](./forks.md#upstreammd)), beside the change that answers it; this
 chapter is for what we have not forked.
 
-## aqua-proxy matches `.exe` case-sensitively (Windows)
-
-**Symptom.** A step whose shell resolves to an aqua link hangs, then prints hundreds of
-identical `ERR aqua failed … exe_name=bash.EXE error="exit status 0xffffffff"` lines and
-exits `-1`.
-
-**Cause.** aqua-proxy takes its command name from `argv[0]` and strips the extension with
-`strings.CutSuffix(cmdName, ".exe")`
-([pkg/cli/proxy.go](https://github.com/aquaproj/aqua-proxy/blob/cdf1d68ed0fa4a842ab8c72aac179deba2645c13/pkg/cli/proxy.go#L31)).
-The Actions runner resolves a `shell:` program through `PATHEXT`, uppercase by default, so
-the proxy is invoked as `bash.EXE` and asks aqua for a command of that name, which no
-registry entry provides.
-
-**Workaround.** On Windows, nothing the runner itself resolves is an aqua link: aqua links
-no `bash`, `sh` or `cygpath`, and the coreutils come from Git for Windows' own MSYS2
-([windows: names](./windows.md#names-pathext-case-and-slashes)).
-
-**Lifts when** aqua-proxy compares the extension without regard to case. Not reported
-upstream yet.
-
-## aqua skips its own bin directory by string comparison (Windows)
-
-**Symptom.** The same recursion as above: the proxy, asking for a command aqua cannot map,
-finds itself.
-
-**Cause.** When aqua falls back to a `PATH` search, it skips its own bin directory only when
-the `PATH` element equals `filepath.Join(rootDir, "bin")` as a string
-([pkg/controller/which/lookpath_windows.go](https://github.com/aquaproj/aqua/blob/3587e767ce7134b69d68434962d10d60b77fb3d8/pkg/controller/which/lookpath_windows.go#L33)).
-setup-hermetic writes the root with forward slashes (`cygpath -m`), `filepath.Join` produces
-backslashes, and the two never match: the first `bash.EXE` on the search is the toolset's
-own link.
-
-**Workaround.** The one above. Together the two bugs are the recursion; either fix alone
-would stop it.
-
-**Lifts when** aqua compares cleaned paths, case-insensitively, in this skip. Not reported
-upstream yet.
-
 ## lychee retries 429 only, never a 5xx or a failed connection
 
 **Symptom.** The `links` lane fails with a GitHub `503` for a link that answers `200` a
@@ -98,68 +60,6 @@ token for what it does rescue.
 
 **Lifts when** lychee checks a GitHub resource below the repository through the API.
 Whether upstream tracks it is unverified.
-
-## aqua records an http package's posix checksums under one wrong environment
-
-**Symptom.** `hermetic install` (or `just do tools add`) of `rust-lang/rustup` from the
-standard registry fails on macOS and Linux with `checksum is required` (aqua code 001),
-while `.hermetic/aqua-checksums.json` carries entries for the two Windows environments and
-one `x86_64-apple-darwin` that no supported environment asked for.
-
-**Cause.** The package's checksum file is one per environment, and the posix ones name the
-asset (`<sha> *./rustup-init`) where the Windows ones carry a bare digest. aqua's
-`update-checksum` records a bare digest under the fetching environment's own id, and a line
-that names an asset under the id of the first supported environment whose rendered asset
-name matches (`pkg/controller/updatechecksum/update.go`, `ChecksumIDFromAsset`): every
-posix environment renders `rustup-init`, so three fetches land under one id, and two
-environments have none.
-
-**Workaround.** The local registry carries the standard entry with the checksum read by
-pattern (`file_format: regexp`, `pattern.checksum: "^([0-9a-f]{64})"`), which takes the
-bare-digest path for every environment; the pin names `registry: local`. The same copy
-carries the Windows URL fix below; it retires when both are fixed upstream.
-
-**Lifts when** aqua records an http package's per-runtime checksum under the runtime it
-fetched it for, or the standard registry's entry reads the file by pattern. Reporting it
-upstream is pending a decision.
-
-## The standard registry's rustup entry cannot install on Windows
-
-**Symptom.** `hermetic install` of `rust-lang/rustup` from the standard registry fails on
-Windows with a 404 from `static.rust-lang.org`.
-
-**Cause.** The entry's download URL is `…/{{.Arch}}-{{.OS}}/rustup-init` for every
-platform, and its Windows override changes only the checksum URL (to
-`rustup-init.exe.sha256`). The host serves `rustup-init.exe` for the `pc-windows-msvc`
-targets and answers 404 for `rustup-init` there, so the checksum can be fetched and the
-installer cannot.
-
-**Workaround.** The local registry's copy of the entry (above) gives the Windows override
-the `.exe` URL and renames the file to `rustup-init` on the way (`files: src:
-rustup-init.exe`), so the link is the same name on every platform.
-
-**Lifts when** the standard registry's entry downloads `rustup-init.exe` on Windows.
-Reporting it upstream is pending a decision.
-
-## aqua's downloads have no timeout
-
-**Symptom.** A step that runs a tool for the first time on a runner hangs with no output
-until the job's `timeout-minutes` cancels it. A rerun passes
-(https://github.com/forkcloser/go-erofs/actions/runs/37509453884/job/112428768665).
-
-**Cause.** A lazy install, the first run of a tool through its aqua link, downloads the
-package with Go's `http.DefaultClient`
-([pkg/cli/exec/command.go](https://github.com/aquaproj/aqua/blob/01975b3b0d740b5c4876be30a8a99784ad5ad163/pkg/cli/exec/command.go#L87),
-[pkg/download/github_release.go](https://github.com/aquaproj/aqua/blob/01975b3b0d740b5c4876be30a8a99784ad5ad163/pkg/download/github_release.go#L67)),
-which has no timeout, and nothing on that path sets a deadline. A connection that stalls
-mid-body blocks the read forever.
-
-**Workaround.** None in aqua's path. Every job in the canonical workflows carries a
-`timeout-minutes`, so a stall costs that budget rather than the runner's six hours. The red
-is rerun and named on the pull request: a flake whose cause is known and whose fix was
-declined.
-
-**Lifts when** aqua bounds its downloads. Not reported upstream, by decision.
 
 ## MSYS2 bash dies under emulation on windows-11-arm
 
@@ -413,37 +313,6 @@ it.
 the pinned release carries it: remove `nameCharacter`, keep the test. Not reported upstream
 yet.
 
-## sigstore-go's TUF cache has no path override, so slsa-verifier always writes `$HOME/.sigstore`
-
-**Symptom.** An aqua install of a package with SLSA provenance fails wherever `~/.sigstore`
-is not writable, such as the Claude Code sandbox with that directory off its write list:
-`SLSA verification failed: open /Users/…/.sigstore/root/tuf-repo-cdn.sigstore.dev/tuf_tmp…:
-operation not permitted`, then `download aqua: verify the asset: verify a package with
-slsa-verifier` (`aqua update-aqua`, 2026-10-12). `TUF_ROOT` is set and ignored.
-
-**Cause.** slsa-verifier builds its trusted root from sigstore-go's `tuf.DefaultOptions()`
-and sets no cache path
-([verifiers/utils/sigstore_tuf.go](https://github.com/slsa-framework/slsa-verifier/blob/30d0be3bbab553fc51557377baba2f7572dfc212/verifiers/utils/sigstore_tuf.go#L49)).
-`DefaultOptions` puts the cache at `$HOME/.sigstore/root` from `os.UserHomeDir()` and reads
-no environment variable
-([pkg/tuf/options.go](https://github.com/sigstore/sigstore-go/blob/a061819fe7f864aa13c79377dbd01488b572b442/pkg/tuf/options.go#L132-L142));
-the client writes under it, one directory per mirror
-([pkg/tuf/client.go](https://github.com/sigstore/sigstore-go/blob/a061819fe7f864aa13c79377dbd01488b572b442/pkg/tuf/client.go#L39)).
-The older `sigstore/sigstore` TUF client honours `TUF_ROOT`
-([pkg/tuf/client.go](https://github.com/sigstore/sigstore/blob/ac7823789dc6a2935c29a76f896606e4474719d9/pkg/tuf/client.go#L563)),
-and so does cosign, which is why the variable looks as if it should work here.
-
-**Workaround.** The cache follows `HOME` and nothing else, so every aqua command that
-downloads and verifies runs with `HOME` at the sessions' agent home: the installer sets
-`LIMEN_AGENT_HOME`, and the `tools`, `fix aqua` and `lint aqua` recipes prefix
-`env ${LIMEN_AGENT_HOME:+HOME="$LIMEN_AGENT_HOME"}` (a word an expansion produces is never
-an assignment, hence `env`; [identity.md](./identity.md)). The human's `~/.sigstore` left the
-sandbox's write list on 2026-10-12 ([farcloser/limen#367](https://github.com/farcloser/limen/pull/367),
-[#373](https://github.com/farcloser/limen/pull/373)).
-
-**Lifts when** sigstore-go reads a cache path from the environment, as `sigstore/sigstore`
-does with `TUF_ROOT`, or slsa-verifier passes `WithCachePath`. Not reported upstream yet.
-
 ## Claude Code's sandbox denies `kern.hv_support`, so Virtualization.framework reports no hardware
 
 **Symptom.** Any Virtualization.framework program run inside a Claude Code sandboxed Bash call
@@ -465,8 +334,8 @@ mach services are configurable (`sandbox.network.allowMachLookup`).
 **Workaround.** None inside the sandbox. A VM boot is a human-run step: a session builds and
 tests, the human types `just kernel`, `just guest-test` or `ossein run` in a terminal. The
 former unsandboxed exclusions for these commands were removed on 2026-10-12, because an
-exclusion that resolves into content a session can write (a recipe, a built binary, an aqua
-package in the agent root) is an escape, not a permission ([identity.md](./identity.md)).
+exclusion that resolves into content a session can write (a recipe, a built binary, a tool
+in the sessions' root) is an escape, not a permission ([identity.md](./identity.md)).
 
 **Lifts when** the sandbox runtime allows reading `kern.hv_support` and `kern.hv_vmm_present`
 (both disclose one bit about the hardware) or exposes a configurable sysctl allowlist beside
@@ -683,7 +552,7 @@ Not reported upstream yet.
 
 **Symptom.** A Renovate pull request sits at its converged head with one workflow's checks
 missing: the fix-up commit was pushed, one of the head's two runs was approved and went
-green, and the other never started. The checksum workflow's approve step found nothing more
+green, and the other never started. The relock workflow's approve step found nothing more
 to approve and ended green. On https://github.com/farcloser/limen-install/pull/200 the `ci`
 run of the fix-up's head stayed at `action_required` beside an approved `security` run
 created the same second.
@@ -695,7 +564,7 @@ was absent, and still was fifty minutes later, while its sibling was returned by
 filter within ten seconds. Why the filtered listings left it out is not known.
 
 **Workaround.** The approve step lists the repository's hundred newest runs unfiltered and
-picks the head out itself (`limen-update-aqua-checksum.yaml`). That hundred is all it sees:
+picks the head out itself (`limen-relock.yaml`). That hundred is all it sees:
 a repository that starts more runs than that in the three minutes the step polls can push
 one of the head's out of view. A run the step does not see is approved by hand, from the
 pull request's checks or with `gh api -X POST repos/<owner>/<repo>/actions/runs/<id>/approve`.
@@ -1190,12 +1059,11 @@ the line is as it was.
 
 ## uutils/coreutils published a release without its macOS archives
 
-**Symptom.** The `aqua tools` pull request that moves the coreutils pin is red on every
-lane, Linux and Windows included: aqua refuses to install with "checksum is required". The
-checksum workflow's own job says why: `hermetic update-checksum` stops on "the asset isn't
-found" for the `apple-darwin` archive, and writes no checksum for any platform
-([job](https://github.com/farcloser/limen/actions/runs/45136312233/job/137563326540)). The
-release lists its Linux and Windows archives and neither macOS one.
+**Symptom.** The `tools` pull request that moves the coreutils pin is red on every lane,
+Linux and Windows included: its lock is stale, and a stale lock runs nothing. The relock
+workflow's own job says why: `hermetic lock` resolves the version's file for every platform
+of the manifest, finds no `apple-darwin` archive, and a lock that fails is not written, for
+any platform. The release lists its Linux and Windows archives and neither macOS one.
 
 **Cause.** Upstream's release workflow published the release before its macOS jobs had
 uploaded. GitHub takes no asset on a published release, so both uploads were refused, and
