@@ -18,9 +18,9 @@ import (
 // `extends` reference to it (see selfPresetRef below), forkProcessing, and
 // the gitIgnoredAuthors array, which names the identity that commits onto
 // Renovate's branches. Renovate treats a commit by any other author as a
-// human edit and stops rebasing the branch — so the update-aqua-checksum
+// human edit and stops rebasing the branch — so the relock workflow's
 // fix-up commit, made with the run's own token as github-actions[bot]
-// (book/tooling.md), must be listed or every aqua bump PR quietly goes stale.
+// (book/tooling.md), must be listed or every tool bump PR quietly goes stale.
 // The address is the same everywhere, so the seed carries it and the rule
 // requires it. renovate.json itself is seeded by the workflows rule (seeded
 // once, the project's own afterwards): this rule edits exactly the keys below
@@ -148,7 +148,7 @@ const renovateSeed = `{
   "description": [
     "The canonical Renovate configuration is .limen/renovate.json, content-pinned like the rest of .limen/, so a fix there reaches this repository with its next limen bump, in the bump's diff. extends reads it by this repository's own name (local>owner/name//.limen/renovate): Renovate refuses a relative reference in a repository's own config. The ` + "`renovate`" + ` rule writes that reference from the origin remote and rewrites it after a rename or a fork. Everything below is the project's own — overrides and additions go here, next to the reference.",
     "forkProcessing: Renovate skips forked repositories by default under an all-repositories App installation, and it skips them before reading any config beyond this file — so the setting cannot live in the shared preset, and cannot live in a renovate.json5 either: only the onboarding config file name, renovate.json, is read through the platform API at that point. Every repository that is a GitHub fork is silently never processed without it.",
-    "gitIgnoredAuthors: the update-aqua-checksum workflow pushes a fix-up commit onto Renovate's branches as github-actions[bot]; without this, Renovate treats the branch as human-modified and stops rebasing it. The ` + "`renovate`" + ` rule keeps the address here."
+    "gitIgnoredAuthors: the relock workflow pushes a fix-up commit onto Renovate's branches as github-actions[bot]; without this, Renovate treats the branch as human-modified and stops rebasing it. The ` + "`renovate`" + ` rule keeps the address here."
   ],
   "forkProcessing": "enabled",
   "gitIgnoredAuthors": [

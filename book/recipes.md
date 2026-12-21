@@ -12,72 +12,97 @@ this chapter and a recipe disagree, the recipe is right and this chapter has a b
 
 ## The execution environment is hermetic
 
-Recipes do not run in your shell's environment; they run in one the `.justfile` constructs:
+Recipes do not run in your shell's environment; they run sealed, in one hermetic builds
+from the manifest (`.hermetic/hermetic.toml`, and limen's baseline it includes,
+`.limen/hermetic.toml`). A `just` typed in a clone that was allowed (`hermetic allow`, once
+per clone) is sealed by its link; anywhere else it is `hermetic exec -- just …`. Run any
+other way a recipe would take whatever the machine has, so the recipes refuse before the
+first one; and a lock that no longer matches its manifest stops the run before `just`
+starts.
 
-- **Hermetic `PATH`**: the aqua tool directory plus the base system paths, nothing else (no
-  Homebrew). Every tool a recipe invokes resolves to the aqua-pinned version or fails loudly;
-  a machine-installed copy can never be silently substituted. Windows/git-bash is the one
-  sanctioned exception: with no knowable base-system directory list, the pins are
-  *prepended* to the ambient `PATH` — they still shadow everything, and the POSIX legs keep
-  full hermeticity enforced. Two machine tools are captured from the ambient `PATH` before it
-  is replaced, by absolute path into a variable the recipes name, never onto the `PATH`:
-  `BREW_BIN`, for the homebrew recipes (brew has no pin and lives at a machine-chosen
-  prefix), and `GPG_BIN`, for git to read the PGP signatures GitHub puts on its merge and
-  web-UI commits (the registry has no gnupg, macOS's base system none). Neither decides what
-  a pin should: brew is what the homebrew lanes exercise, and no lane's verdict rests on a
-  PGP signature.
-- **Hermetic Go environment**: Go reads a dozen `GO*` variables that tunnel through the
-  pinned `PATH`, so each is emptied or pinned. `GOROOT` (IDEs inject one), so the pinned
-  toolchain finds its own stdlib; `GOTOOLCHAIN=local`, so a `go.mod` ahead of the pin fails
-  asking for a pin bump instead of fetching an unpinned compiler; `GOFLAGS`, `GOPRIVATE`,
-  `GOOS`/`GOARCH` neutralized, so ambient flags or a cross-compile target cannot rewrite a
-  build; `GOSUMDB`/`GOPROXY` pinned to their real defaults, so an ambient `GOSUMDB=off`
-  cannot defeat the checksum verification the `.limen/tools/go.mod` pins rely on. Each stays
-  overridable by a project's own `.justfile`: explicit and tracked, never ambient. The one
-  exception is `GOWORK`: a `go.work` in the tree (or a parent) deliberately puts recipes into
-  workspace mode, at the eyes-open cost that a build under an active workspace can differ
-  from CI. A [test module](./testing-go.md#a-test-module) is the one place the recipes set
-  it themselves, to a workspace they write for that module's commands alone.
-- **git's transport is the configured one**: `GIT_SSH_COMMAND` is set to the tracked
-  `core.sshCommand` where one is configured. A sandbox exports a value that outranks the
-  configuration, and every git a recipe spawns, the `go mod download` of a private module
-  first, would take it and fail where the configured transport works. With no
-  `core.sshCommand` the ambient value stays, since a sandbox's proxy may be the only route
-  out; with neither, plain `ssh`.
-- **git on macOS is the developer directory's own.** `/usr/bin/git` is a shim of the same
-  kind as `/usr/bin/clang` below: it finds the real tool through `xcrun`, whose cache a
-  sandbox may not write and a reboot empties, and whose key holds the `SDKROOT` the recipes
-  export. Every git a recipe ran then paid the whole lookup, a second and a half where it
-  takes milliseconds, and wrote errors on stderr, which a test that reads a command's stderr
-  takes for the command's. So `PATH` carries the developer directory's
-  `usr/libexec/git-core` ahead of the base system: git's own programs and nothing else.
-- **The host's C compiler, for diagnostics and tests only.** cgo calls the C compiler it finds:
-  Xcode's clang on macOS, `/usr/bin/gcc` on Linux, whatever the ambient `PATH` carries on
-  Windows. On macOS the recipes name it: `CC`, `CXX` and `SDKROOT` point at the selected
-  developer directory's own clang and SDK (`xcode-select -p`), never at the `/usr/bin/clang`
+- **Hermetic `PATH`**: the project's tools, the directories of the project its manifest
+  adds, and the programs of the host it names, each with the one file it is, per operating
+  system (`[system.darwin]`, `git = "/usr/bin/git"`). No directory of the operating system
+  is on it (no `/usr/bin`, no Homebrew). Every tool a recipe invokes resolves to the pinned
+  version or fails loudly; a machine-installed copy can never be silently substituted, and
+  a program of the host a recipe runs by name is one a reader finds in the manifest. The
+  baseline names what limen's recipes run; a project names what its own build runs, in its
+  own manifest, and the seal holds both lists. A build with the machine's compiler names it
+  and every program beside it that the build calls (`make`, `ar`, `ranlib`, `strip`), each
+  with the file it is: the first sealed run stops at one nobody named. On Windows the
+  userland is no program of the host: it is Git for Windows' tree, a tool of the baseline,
+  and only that entry can name a file of it. So the baseline provides `patch` and `xargs`
+  from it, which a project names from the host on the other systems. One
+  machine tool lives at a place of the machine's choosing, where a manifest names one file
+  per operating system, so whoever runs the recipes hands it in, by absolute path into a
+  variable the recipes name, never onto the `PATH`: `BREW_BIN`, for the homebrew recipes
+  (brew has no pin and lives at a machine-chosen prefix), which limen's baseline names in
+  its `pass-env`. It decides nothing a pin should: brew is what the homebrew lanes
+  exercise.
+- **A built environment, never an inherited one**: a recipe gets what a process needs on
+  its system, what the host's own configuration passes, what a GitHub Actions job is (the
+  variables GitHub sets by default, none a credential), and what `pass-env` names,
+  in limen's baseline for the canonical recipes and workflows and in the project's manifest
+  for its own, each one a variable somebody sets from outside: a knob set on the invocation for
+  one run (`CGO_ENABLED`, `TEST_GO_TIMEOUT`, `BUILD_GO_LDFLAGS`), what a workflow sets on a
+  step, and the credentials a lane needs. A variable the root `.justfile` exports is set
+  inside the environment and is never named there; one only the machine sets (a session's
+  temporary directory, its caches) is the machine's configuration to pass, not a
+  project's. Nothing else of the caller passes, and `hermetic exec --explain` lists each
+  variable with the layer that let it in. So the `GO*` variables
+  that would tunnel through a pinned `PATH` never arrive: a `GOROOT` an IDE injects, ambient
+  `GOFLAGS`, a cross-compile `GOOS`, a `GOSUMDB=off` that would defeat the checksum
+  verification the `.limen/tools/go.mod` pins rely on. Nor does the machine's Go settings
+  file, which `go env -w` writes under the home directory and which would say the same
+  things from inside: the baseline sets `GOENV=off`, and a project that needs one of those
+  settings (`GOPRIVATE`, say) sets it in its own manifest. The recipes set one themselves,
+  `GOTOOLCHAIN=local`, so a `go.mod` ahead of the pin fails asking for a pin bump instead of
+  fetching an unpinned compiler. A `go.work` in the tree (or a parent) is a file `go` finds
+  by itself, and deliberately puts recipes into workspace mode, at the eyes-open cost that
+  a build under an active workspace can differ from CI. A
+  [test module](./testing-go.md#a-test-module) is the one place the recipes name a
+  workspace themselves (`GOWORK`), one they write for that module's commands alone.
+- **git is the host's on macOS and Linux; on macOS its ssh is not.** git signs through
+  `ssh-keygen` and pushes through `ssh`, both by name. On Linux the baseline names the
+  host's two. On macOS they are a tool of the baseline, packcloser/openssh: an agent that
+  holds a key admits a client by its signature, the host's ssh carries none it knows, and a
+  release tag pushed from inside the seal was refused. On Windows git is itself a tool of
+  the baseline, Git for Windows, and so is the `ssh-keygen` it signs with. Whether an
+  agent's socket and settings reach the seal is the machine's own configuration, not a
+  manifest's.
+- **The host's C compiler, for diagnostics and tests only.** cgo calls a C compiler of the
+  host's. On Linux limen's baseline names it among the host's programs, `gcc` with the `as`
+  and `ld` it runs by name, as programs a host may lack; on Windows `gcc` where GitHub's
+  runner image has it, the same way. On macOS the recipes name it: `CC`, `CXX` and `SDKROOT` point at
+  the selected developer directory's own clang and SDK (`xcode-select -p`), never at the `/usr/bin/clang`
   shim, which runs `xcrun` and keeps its cache in the per-user temp directory that a sandbox may
   deny. The Go-built tools are built with cgo off: pure Go, no compiler at all. No C toolchain
   is pinned, so two kinds of build run on the host's, as a named exception: the race lanes
   (`test go race` and `build go race` force cgo; the detector needs it) and the tests of a
   project that sets `GO_CGO`. Both are diagnostics, never shipped: a compiler difference there
-  can change what a test finds, never what a consumer runs. A release artifact is not covered:
+  can change what a test finds, never what a consumer runs. A [Rust](./rust.md) lane links its
+  host builds with it too (a build script, a proc-macro, the tests, and the binaries
+  `build rust` makes for this host, which are to run here and are not what ships:
+  `build rust targets` is, linked by the pinned zig): `cc` on Linux, named in the baseline
+  the same way, and on macOS the clang `CC` names, which the lane hands cargo as the host's
+  linker. A release artifact is not covered:
   one for macOS that links Apple's SDK (Virtualization.framework, an `xcodebuild` bundle) builds
   with Xcode, which belongs to the machine like the OS; on Linux and Windows a shipped cgo build
   needs a pinned C toolchain (an ossein container).
 
 The coreutils are pinned too: `sort`, `date`, `mktemp`, `sha256sum`, `base64` and the rest
-on the hermetic PATH are aqua's, never the runner's. On macOS and Linux that is one Rust
-multicall binary linked under every name; on Windows it is Git for Windows' MSYS2 coreutils
-under the same names (the local registry entries say how), on purpose: recipes run in
-git-bash there, and a native coreutils inside it prints Windows paths (`C:\…`) its MSYS2
-neighbours misread, so the pin is the kind of program the shell is. The shell itself is not
-pinned there: an aqua link named `bash` becomes every `shell: bash` step's shell, which aqua
-cannot serve. Write the bare GNU name and let the PATH answer: a `command -v` fallback
-between BSD `stat` and GNU `stat` institutionalizes the ambient tool. A third-party build
-script that branches on `uname` and expects BSD flags on macOS meets GNU there; patch it
-after fetching, never unpin the PATH for it. Call pinned tools from the project tree: an
-aqua shim finds its pin by walking up from the working directory, so a recipe that `cd`s
-into a temp dir outside the repository has no pinned tool there — hand it the path instead.
+on the hermetic PATH are the manifest's, never the runner's. On macOS and Linux that is one
+Rust multicall binary provided under every name; on Windows it is Git for Windows' MSYS2
+coreutils under the same names, on purpose: recipes run in git-bash there, and a native
+coreutils inside it prints Windows paths (`C:\…`) its MSYS2 neighbours misread, so the pin
+is the kind of program the shell is. The shell itself is the host's, named in the manifest
+like any other program of the host. Write the bare GNU name and let the PATH answer: a
+`command -v` fallback between BSD `stat` and GNU `stat` institutionalizes the ambient tool.
+A third-party build script that branches on `uname` and expects BSD flags on macOS meets GNU
+there; patch it after fetching, never unpin the PATH for it. A recipe that `cd`s into a temp
+dir outside the repository keeps its tools: the sealed `PATH` is a directory of the
+project's names, and hermetic names the project in every environment it builds
+(`HERMETIC_PROJECT`).
 
 The archive tools are pinned the same way: `tar` (and `gtar`, the name build scripts reach
 for on macOS), `xz`, `gzip`, `zstd`, `zip` and `unzip` are one pure-Go build on every
@@ -87,8 +112,8 @@ never on the hermetic PATH.
 
 The consequence, and the point: a recipe behaves identically on every machine that ran
 [machine setup](./tooling.md#machine-setup-limen-install-one-time-per-machine), and
-anything *not* pinned is unusable from a recipe by construction. A toolchain the registry
-cannot carry whole, a rustup-managed cargo, is pinned by its installer and its toolchain
+anything *not* pinned is unusable from a recipe by construction. A toolchain no one archive
+carries whole, a rustup-managed cargo, is pinned by its installer and its toolchain
 file instead, and its recipes install it under `.build/`; the Rust one is in
 [rust](./rust.md).
 
@@ -128,16 +153,12 @@ file instead, and its recipes install it under `.build/`; the Rust one is in
   project's workflow writes `${{ env.LIMEN_BUILD }}/cache`, never a literal. In a recipe, a
   script or a workflow step, the name lives in `main.just` alone; a literal there is what a
   rename leaves behind.
-- **The tools' links are planted by the recipe run, never by hand.** A tool's link in the
-  root's `bin` is how the shell finds the tool at all, so a fresh root, or a tool a merged
-  pull request added, fails with "command not found" before hermetic is involved. `main.just`
-  runs the link-only install before every recipe (no download, no policy, milliseconds, and
-  no network once the root has fetched the registries, which a root that never has does once;
-  the same step CI's `setup-hermetic` action takes), by the binary's real path,
-  and only where the pins and the binary exist, so a repository not yet converged and a
-  machine without the toolset fail loudly on the first tool, as before. The trust gate stays
-  the human's: `hermetic policy allow` once per project and machine, which the first tool
-  from the local registry asks for by name when it is missing.
+- **A recipe prepares nothing of its environment.** `main.just` builds no `PATH`, looks for
+  no hermetic and plants no link: the manifest says what the environment is, and hermetic
+  links a tool's name as soon as a command of its own works on the project (`add`, `lock`,
+  `update`, `install`), each tool fetched at its first call and held to the lock. The trust
+  gate stays the human's: `hermetic allow`, once per clone, is what lets a name typed there
+  run the project's tool.
 - **A knob composes with the recipe; it does not replace it.** Linker flags cannot ride in
   on `BUILD_GO_FLAGS`: go honours the *last* occurrence of a repeated flag, and the project's
   flags come after the `-ldflags` the recipe computed, so a project passing its own would
@@ -166,8 +187,8 @@ file instead, and its recipes install it under `.build/`; the Rust one is in
   vendored trees never surprise a run. That is git's whole role in a recipe, plus the
   questions that are about history (`lint commits`). What is *judged* is the working tree:
   enumerated paths are existence-checked before reaching a tool (a tracked file deleted but
-  not yet staged is a skip), and `lint aqua` compares the checksums file against a
-  regeneration from the working tree's manifest, never against HEAD or the index. Commit
+  not yet staged is a skip), and `lint tools` has hermetic resolve the working tree's
+  manifest again and hold it to the working tree's lock, never HEAD's or the index's. Commit
   timing never changes a lint verdict.
 
 ## The modules, briefly
@@ -184,12 +205,13 @@ What each shared module is *for*; mechanics live in the module files:
   Open Directory users and to scoped DNS. `just do build rust`: the crate's release
   binaries for this host, and `build rust targets <triple>…` the cross builds through the
   pinned zig ([rust](./rust.md)).
-- **`tools`**: the manifest operations (`add`, `set`, `update`, `remove`) that keep
-  `.hermetic/hermetic.yaml` and `.hermetic/aqua-checksums.json` changing together
+- **`tools`**: the manifest operations (`add`, `set`, `update`, `remove`), each one hermetic
+  command for a tool of the manifest, which writes `.hermetic/hermetic.toml` and its lock
+  together, or neither
   ([tooling](./tooling.md#day-to-day-changes--the-just-do-tools-recipes)).
 - **`lint`**: read-only verifiers. In the default: `limen` (this repository against the
   rules — first, since every other linter trusts the canonical files it verifies), `just`,
-  `aqua`, `yaml`, `shell`, `dockerfile`, `commits` (DCO and commit hygiene over a range).
+  `tools`, `yaml`, `shell`, `dockerfile`, `commits` (DCO and commit hygiene over a range).
   Named: the `go` submodule (code, vet, mod, licenses, nilaway, the informational deadcode
   report), `rust`, `homebrew` (formula style and audit through brew's own tooling,
   [homebrew](./homebrew.md)) and `github` (the live settings audit, `limen github check`,
@@ -200,12 +222,12 @@ What each shared module is *for*; mechanics live in the module files:
   turns red with nothing pushed. In the default: `links` (every link in the repository, the
   web's verdict) and the `go` submodule's `vuln` (the module's reachable dependency graph
   against the Go vulnerability database, once per supported platform). Named: `binaries`
-  (every Go binary aqua pins, scanned by the symbols it links: a pinned tool carries its
-  upstream's standard library, and a fix there reaches us only when that upstream rebuilds;
-  named until the pinned tools are built here with the pinned toolchain, since its first run
-  found most of them carrying some).
-  Its CI lane is its own, `security.yaml`, apart from `ci.yaml`, so a new advisory reddens
-  one check that says what it is, answered by a bump, never a code change
+  (every Go binary the manifest pins, scanned by the symbols it links: a pinned tool carries
+  its upstream's standard library, and a fix there reaches us only when that upstream
+  rebuilds; named until the pinned tools are built here with the pinned toolchain, since its
+  first run found most of them carrying some). Its CI lane is its own, `security.yaml`,
+  apart from `ci.yaml`, so a new advisory reddens one check that says what it is, answered
+  by a bump, never a code change
   ([github](./github.md#mainline-doctrine-pull-requests-always)).
 - **`test`**: the suites, per language. `just do test go`: `unit`; `race`, which asks the
   toolchain whether the host has a race detector and, where it does not (windows/arm64), says
@@ -222,14 +244,14 @@ What each shared module is *for*; mechanics live in the module files:
   call graphs, slow and writing under `.build/`. None fails and none asserts, which is why
   they are neither `lint` nor `test`, and nothing in CI runs them. No default.
 - **`fix`**: the mutating counterparts, separate from `lint`. In the default: `limen`
-  (rewrite drifted canonical files), `just`, `yaml`, `aqua` (regenerate
-  `.hermetic/aqua-checksums.json`). Named: the `go`, `rust` and `homebrew` submodules, and
-  `github` (plan shown, applied on consent). Nothing mutates under a lint name, and `fix`
-  applies only what cannot change behaviour: for Go, the formatters plus the linter fixes
-  that touch layout alone (blank lines, a comment's period, struct-tag alignment, `//nolint`
-  directives). Every other linter fix is a pattern rewrite with no promise to preserve
-  meaning, and several have broken code (a loop shortened by one iteration, a path losing
-  its separator); those findings stay findings, and a person fixes them.
+  (rewrite drifted canonical files), `just`, `yaml`. Named: the `go`, `rust` and `homebrew`
+  submodules, and `github` (plan shown, applied on consent). Nothing mutates under a lint
+  name, and `fix` applies only what cannot change behaviour: for Go, the formatters plus the
+  linter fixes that touch layout alone (blank lines, a comment's period, struct-tag
+  alignment, `//nolint` directives). Every other linter fix is a pattern rewrite with no
+  promise to preserve meaning, and several have broken code (a loop shortened by one
+  iteration, a path losing its separator); those findings stay findings, and a person fixes
+  them.
 
 Two roles close the enforcement loop:
 

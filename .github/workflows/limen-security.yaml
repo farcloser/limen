@@ -5,7 +5,7 @@
 # to them reaches a repository as a one-line bump of that sha in a Renovate
 # commit, never as a workflow file a fix-up has to write. Same glue as
 # limen-verify: GitHub's own actions pinned by SHA, hermetic at
-# .hermetic/hermetic.yaml's pins, `just` running the recipe a laptop runs.
+# the committed lock's pins, `just` running the recipe a laptop runs.
 name: limen-security
 
 on:
@@ -41,11 +41,10 @@ jobs:
       - name: Install hermetic (pinned, verified)
         uses: ./.github/actions/setup-hermetic
 
-      # The job's caches (.github/actions/cache): hermetic's store and the Go
+      # The job's caches (.github/actions/cache): the tools and the Go
       # caches, which the scan needs once per supported platform, cold
       # without them; no linter cache, so the Go key is go-, not the verify
-      # legs' go-lint-. The pins are linked by setup-hermetic: a tool
-      # downloads lazily on first use, checksum-verified.
+      # legs' go-lint-. A tool is fetched at its first call, held to the lock.
       - uses: ./.github/actions/cache
         with:
           mode: restore
@@ -65,7 +64,7 @@ jobs:
           # link that gets no answer is held to the pull request that adds
           # it. Empty on the default branch, whose runs hold every link.
           SECURITY_LINKS_BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
-        run: just security
+        run: hermetic exec -- just security
 
       # Saved on the default branch only, on a miss (the cache budget:
       # caches.yaml); the scheduled run is on it by definition.

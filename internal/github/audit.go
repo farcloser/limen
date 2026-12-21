@@ -615,7 +615,7 @@ func (a *auditor) auditDefaultBranch(current string) {
 // OFF: that toggle is a second dependency bot — Dependabot itself opening
 // PRs — beside the one the baseline mandates. The two do not coordinate
 // (duplicate PRs for one advisory), and Dependabot honours none of the
-// repository's conventions: no minimumReleaseAge cooldown, no aqua preset,
+// repository's conventions: no minimumReleaseAge cooldown, no shared preset,
 // its own branch and commit shape. One bot, one convention set. Renovate
 // covers what Dependabot would have: the canonical renovate.json enables
 // vulnerabilityAlerts explicitly, which is what makes Renovate raise fix PRs
@@ -1147,8 +1147,7 @@ func (a *auditor) auditRuleset(target rulesetTarget, byName map[string]api.Rules
 	}
 
 	// The status-check contexts are project-owned — their names follow the
-	// project's CI shape — so a reconcile preserves them, exactly like the
-	// standard-registry ref inside the otherwise-pinned aqua sections. An
+	// project's CI shape — so a reconcile preserves them. An
 	// empty set falls back to the canonical defaults inside the builder. One
 	// exception: contexts that are canonical by name follow what the
 	// workflows on the default branch report — see requiredContexts.

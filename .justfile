@@ -39,8 +39,6 @@ test-lint-go:
 test-lint-converge:
     #!/usr/bin/env bash
     set -euo pipefail
-    # The pins are this checkout's, wherever the lane runs from.
-    export HERMETIC_CONFIG="${HERMETIC_CONFIG:-$PWD/.hermetic/hermetic.yaml}"
     scratch=$(mktemp -d "${TMPDIR:-/tmp}/lint-converge.XXXXXX")
     out="$scratch.out"
     # Out of the scratch before it goes: Windows does not remove a directory
@@ -162,8 +160,6 @@ test-lint-converge:
 test-go-test-module:
     #!/usr/bin/env bash
     set -euo pipefail
-    # The pins are this checkout's, wherever the lanes run from.
-    export HERMETIC_CONFIG="${HERMETIC_CONFIG:-$PWD/.hermetic/hermetic.yaml}"
     scratch=$(mktemp -d "${TMPDIR:-/tmp}/go-test-module.XXXXXX")
     out="$scratch.out"
     # Out of the scratch before it goes: Windows does not remove a directory
@@ -261,8 +257,6 @@ test-go-test-module:
 test-lint-nilaway: build-lint-go
     #!/usr/bin/env bash
     set -euo pipefail
-    # The pins are this checkout's, wherever the lane runs from.
-    export HERMETIC_CONFIG="${HERMETIC_CONFIG:-$PWD/.hermetic/hermetic.yaml}"
     scratch=$(mktemp -d "${TMPDIR:-/tmp}/lint-nilaway.XXXXXX")
     out="$scratch.out"
     # Out of the scratch before it goes: Windows does not remove a directory
@@ -334,7 +328,7 @@ test-lint-nilaway: build-lint-go
 # Z:\. `utmctl exec` relays neither output nor exit code, so the guest writes a
 # log and an exit marker at the share root and we poll. Arguments travel as
 # argv end to end; no env is passed, since qemu-ga replaces the guest
-# environment wholesale (which strips APPDATA and breaks aqua). Tunables:
+# environment wholesale (which strips APPDATA). Tunables:
 # VM_NAME, VM_TIMEOUT.
 vm +args:
     #!/usr/bin/env bash
@@ -343,7 +337,7 @@ vm +args:
     timeout="${VM_TIMEOUT:-1800}"
     # Absolute path: the hermetic PATH excludes homebrew, and utmctl must be
     # reachable at /Applications/UTM.app anyway (the binary hardcodes it).
-    utmctl="${UTMCTL:-/Applications/UTM.app/Contents/MacOS/utmctl}"
+    utmctl=/Applications/UTM.app/Contents/MacOS/utmctl
     # The VM shares the parent of this repository; the guest sees the repo at
     # Z:/<its basename>. Markers land at the share root — outside the repo, so
     # nothing pollutes the working tree.

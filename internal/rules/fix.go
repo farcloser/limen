@@ -61,22 +61,17 @@ type FixOptions struct {
 	Policy  Policy
 	Year    int // copyright year for a generated LICENSE
 	// SelfVersion is the exact release version (vX.Y.Z[-pre]) of the running
-	// limen, or empty for dev builds. When set, any farcloser/limen pin this
-	// remediation seeds, inserts, or finds already in the manifest is set to
-	// it: the embedded pin necessarily lags one release (its checksums cannot
-	// exist before the release is cut), and a repo is coherent only when the
-	// limen that wrote its canonical files is the limen it pins — see
-	// mergeAquaManifest for the full argument.
+	// limen, or empty for dev builds. A manifest fix seeds pins limen at it:
+	// a repository is coherent only when the limen that wrote its canonical
+	// files is the limen it pins.
 	SelfVersion string
 	// SelfRevision is the commit of the running limen's release, from its
 	// build information, or empty for dev builds: the reference a seeded
 	// workflow caller carries to the reusable workflows of that release.
 	SelfRevision string
 	// RenovateBranch is set when fix runs on a branch Renovate owns (the
-	// checksum workflow). Renovate renders .hermetic/hermetic.yaml itself on every
-	// run, so a line fix adds there is removed on the next, fix adds it
-	// again, and the branch is force-pushed forever: on such a branch fix
-	// leaves the project manifest alone and check names what main needs.
+	// relock workflow), where the run's token may not write a workflow file:
+	// a drifted caller is left as it is and check names what it needs.
 	RenovateBranch bool
 	// ToolPins are the versions limen's own tools modules require (see
 	// ToolPins); a missing tool directive is seeded at them. Zero for a
@@ -92,8 +87,7 @@ type FixOptions struct {
 // both `limen fix` (an existing repo) and `limen bootstrap` (an empty one): the
 // only difference is that bootstrap sets up the directory and passes a License,
 // so on an empty tree every rule takes its "create" path. The rule order matches
-// Check, and aqua runs before the conditional YAML rule so a bootstrapped repo's
-// freshly written aqua.yaml is seen by the yamlfmt rule.
+// Check.
 func Fix(ctx context.Context, root string, opts FixOptions) []Outcome {
 	var outcomes []Outcome
 
@@ -108,7 +102,7 @@ func Fix(ctx context.Context, root string, opts FixOptions) []Outcome {
 	add(remediateGitattributes(root))
 	add(remediateAgents(root)...)
 	add(remediateJustfile(root)...)
-	add(remediateAqua(ctx, root, opts.SelfVersion, opts.RenovateBranch)...)
+	add(remediateTools(ctx, root, opts.SelfVersion)...)
 	add(remediateGoTools(ctx, root, opts.ToolPins))
 	add(remediateBareTools(root))
 	add(remediateLintGo(root)...)
@@ -511,7 +505,7 @@ func remediateWorkflows(root string, opts FixOptions) []Outcome {
 	const rule = "workflows"
 
 	out := []Outcome{
-		pinExact(root, rule, pathActionSetupAqua, limen.CanonicalActionSetupAqua),
+		pinExact(root, rule, pathActionSetupHermetic, limen.CanonicalActionSetupHermetic),
 		pinExact(root, rule, pathActionWinCache, limen.CanonicalActionWindowsCacheImage),
 		pinExact(root, rule, pathActionCache, limen.CanonicalActionCache),
 		pinExact(root, rule, pathReleaseNotes, limen.CanonicalReleaseNotes),
@@ -652,237 +646,6 @@ func pinExact(root, rule, relPath, canonical string) Outcome {
 		Message: "reset " + relPath + " to the canonical baseline",
 	}
 }
-
-// remediateAqua brings a repo's aqua setup up to the baseline in
-// book/tooling.md. When no manifest exists it seeds limen's canonical
-// aqua.yaml and — only in that pristine case, where the two provably match —
-// the canonical aqua-checksums.json with it, so a fresh bootstrap is compliant
-// offline. A release build (selfVersion set) additionally rewrites the seeded
-// farcloser/limen pin to the running version: the embedded pin necessarily
-// lags one release, and seeding it verbatim would hand the repo to an older
-// limen than the one that wrote its files. The rewrite forfeits the pristine
-// shortcut — the seeded checksums no longer match — so checksums are
-// regenerated (below) instead, which needs network; a dev build (selfVersion
-// empty) keeps the embedded, provably matching pair. An existing manifest is
-// merged instead: the checksum and registries sections are reset to the
-// canonical (a valid exact standard-registry ref of the project's survives),
-// missing canonical packages are appended by name — farcloser/limen at
-// selfVersion when set — without ever duplicating one the project already
-// pins, and the project's own packages and versions are left alone, with one
-// exception: an existing farcloser/limen pin moves to selfVersion when set,
-// because that version is baseline-owned (see mergeAquaManifest). Checksums
-// are then regenerated with the real tool (`hermetic policy allow` +
-// `hermetic update-checksum --prune`, in that order — the policy must be
-// allowed before the local registry is read) whenever the manifest changed or the
-// checksums file is missing; they are never copied from limen, whose checksums
-// describe a different package set. A manifest that cannot be parsed, a failed
-// regeneration, or anything merging cannot resolve (duplicate package entries)
-// ends as an advisory.
-func remediateAqua(ctx context.Context, root, selfVersion string, renovateBranch bool) []Outcome {
-	var (
-		out           []Outcome
-		advised       bool
-		manifestWrote bool
-		pristine      bool
-	)
-
-	name := aquaManifestFile
-
-	switch {
-	case !exists(filepath.Join(root, filepath.FromSlash(name))):
-		// A seed that is not an advisory wrote the manifest.
-		var seeded []Outcome
-
-		seeded, pristine, advised = seedAqua(root, name, selfVersion)
-		out = append(out, seeded...)
-		manifestWrote = !advised
-	case renovateBranch:
-		// Renovate's file on Renovate's branch: whatever it lacks is main's
-		// to gain, by a fix run there (the check in CI names it).
-		out = append(out, Outcome{
-			Rule:    ruleAqua,
-			Action:  ActionNone,
-			Path:    name,
-			Message: name + " is Renovate's on this branch and left as is: what it lacks, `limen fix` adds on main",
-		})
-	default:
-		var merged []Outcome
-
-		merged, manifestWrote, advised = mergeAquaFile(root, name, selfVersion)
-		out = append(out, merged...)
-	}
-
-	// Canonical everywhere: content-pinned exactly. The tool set is the one
-	// whose change moves pins, so its rewrite regenerates checksums too.
-	packages := pinExact(root, ruleAqua, aquaPackagesFile, limen.CanonicalAquaPackages)
-	out = append(out,
-		pinExact(root, ruleAqua, aquaPolicyFile, limen.CanonicalAquaPolicy),
-		pinExact(root, ruleAqua, aquaRegistryFile, limen.CanonicalAquaRegistry),
-		packages,
-	)
-
-	if !advised && !pristine &&
-		(manifestWrote || packages.Action != ActionNone ||
-			!exists(filepath.Join(root, filepath.FromSlash(aquaChecksumsFile)))) {
-		outcome := regenerateAquaChecksumsOutcome(ctx, root)
-		out = append(out, outcome)
-		advised = outcome.Action == ActionAdvisory
-	}
-
-	// Surface any residual failure (e.g. duplicate package entries, which
-	// merging cannot resolve safely), so fix never reports a broken aqua setup
-	// as resolved. Skipped when an advisory was already issued above, and on a
-	// Renovate branch, where the manifest was deliberately left to main and
-	// the check in CI says what it lacks.
-	if !advised && !renovateBranch {
-		if f := checkAqua(root); !f.OK() {
-			out = append(out, Outcome{Rule: ruleAqua, Action: ActionAdvisory, Path: f.Path, Message: f.Message})
-		}
-	}
-
-	return out
-}
-
-// seedAqua writes the canonical manifest a repository without one starts
-// from and, in the pristine case where the two provably match (a dev build,
-// no checksums file yet), the canonical checksums with it. Reports what was
-// written, whether the pair is pristine, and whether a write failed.
-func seedAqua(root, name, selfVersion string) (out []Outcome, pristine, advised bool) {
-	seed, seedMsg := seededAquaManifest(selfVersion)
-
-	if err := writeFile(root, name, seed); err != nil {
-		return []Outcome{failed(ruleAqua, name, err)}, false, true
-	}
-
-	out = []Outcome{{Rule: ruleAqua, Action: ActionCreated, Path: name, Message: seedMsg}}
-
-	// Only the untouched canonical pair provably matches; a rewritten pin
-	// means the checksums must be regenerated, not seeded.
-	if selfVersion != "" || exists(filepath.Join(root, aquaChecksumsFile)) {
-		return out, false, false
-	}
-
-	if err := writeFile(root, aquaChecksumsFile, limen.CanonicalAquaChecksums); err != nil {
-		return append(out, failed(ruleAqua, aquaChecksumsFile, err)), false, true
-	}
-
-	return append(out, Outcome{
-		Rule:    ruleAqua,
-		Action:  ActionCreated,
-		Path:    aquaChecksumsFile,
-		Message: "wrote canonical " + aquaChecksumsFile + " (matches the seeded " + aquaManifestFile + ")",
-	}), true, false
-}
-
-// mergeAquaFile merges the baseline into an existing manifest (see
-// mergeAquaManifest). Reports whether the file was rewritten and whether the
-// rule ends as an advisory: an unparseable manifest, or a failed write.
-func mergeAquaFile(root, name, selfVersion string) (out []Outcome, wrote, advised bool) {
-	data, err := readRepoFile(root, name)
-	if err != nil {
-		return []Outcome{failed(ruleAqua, name, err)}, false, true
-	}
-
-	manifest, parsed := parseAquaManifest(string(data))
-	if !parsed {
-		return []Outcome{
-			{
-				Rule:    ruleAqua,
-				Action:  ActionAdvisory,
-				Path:    name,
-				Message: name + " could not be parsed, so it was left untouched — restructure it into block-style checksum/registries/packages sections (see book/tooling.md)",
-			},
-		}, false, true
-	}
-
-	merged, edits := mergeAquaManifest(manifest, selfVersion)
-	if len(edits) == 0 {
-		return nil, false, false
-	}
-
-	if err := writeFile(root, name, merged); err != nil {
-		return []Outcome{failed(ruleAqua, name, err)}, false, true
-	}
-
-	return []Outcome{
-		{Rule: ruleAqua, Action: ActionMerged, Path: name, Message: strings.Join(edits, "; ")},
-	}, true, false
-}
-
-// regenerateAquaChecksumsOutcome rebuilds aqua-checksums.json with the real
-// tool and reports it as created or regenerated; when aqua cannot run, the
-// advisory carries the command to run by hand.
-func regenerateAquaChecksumsOutcome(ctx context.Context, root string) Outcome {
-	existed := exists(filepath.Join(root, aquaChecksumsFile))
-
-	if err := regenerateAquaChecksums(ctx, root); err != nil {
-		return Outcome{
-			Rule:   ruleAqua,
-			Action: ActionAdvisory,
-			Path:   aquaChecksumsFile,
-			Message: fmt.Sprintf(
-				"could not regenerate checksums (%v) — run `hermetic policy allow "+aquaPolicyFile+" && hermetic update-checksum --prune` and commit the result",
-				err,
-			),
-		}
-	}
-
-	action, msg := ActionCreated, "generated "+aquaChecksumsFile+" (hermetic update-checksum --prune)"
-	if existed {
-		action, msg = ActionOverwrote, "regenerated "+aquaChecksumsFile+" (hermetic update-checksum --prune)"
-	}
-
-	return Outcome{Rule: ruleAqua, Action: action, Path: aquaChecksumsFile, Message: msg}
-}
-
-// seededAquaManifest renders the canonical aqua.yaml a pristine repo is seeded
-// with, and the outcome message describing it: verbatim for dev builds, the
-// limen pin rewritten to the running release otherwise (see
-// FixOptions.SelfVersion).
-func seededAquaManifest(selfVersion string) (seed, message string) {
-	if selfVersion == "" {
-		return limen.CanonicalAquaYAML, "wrote canonical " + aquaManifestFile
-	}
-
-	seed = strings.Join(rewriteSelfPin(strings.Split(limen.CanonicalAquaYAML, "\n"), selfVersion), "\n")
-
-	return seed, "wrote canonical " + aquaManifestFile + " (limen pinned at the running " + selfVersion + ")"
-}
-
-// regenerateAquaChecksums authorizes the (content-pinned) policy, then has
-// hermetic rebuild aqua-checksums.json for whatever the manifest now pins.
-// The manifest is named with -c rather than left to hermetic's walk: on a
-// runner the setup action exports HERMETIC_CONFIG for the checkout, which
-// outranks the walk, and a fix run on another tree there (a test's fixture)
-// would otherwise regenerate the checkout's file.
-func regenerateAquaChecksums(ctx context.Context, root string) error {
-	// --log-level warn: on failure the output lands in the advisory message, and
-	// the per-package INFO lines would drown the actual error there.
-	for _, args := range [][]string{
-		{"--log-level", "warn", "policy", "allow", aquaPolicyFile},
-		{"--log-level", "warn", "-c", aquaManifestFile, "update-checksum", "--prune"},
-	} {
-		// hermetic on the PATH; args come from the fixed lists above.
-		cmd := exec.CommandContext(ctx, hermeticBinary, args...) // #nosec G204 -- see above.
-
-		cmd.Dir = root
-		if combined, err := cmd.CombinedOutput(); err != nil {
-			return fmt.Errorf(
-				"%s %s: %w: %s",
-				hermeticBinary,
-				strings.Join(args, " "),
-				err,
-				strings.TrimSpace(string(combined)),
-			)
-		}
-	}
-
-	return nil
-}
-
-// hermeticBinary is the toolset's resolver, on the PATH wherever limen runs:
-// the installer's root bin on a laptop, the setup action's on a runner.
-const hermeticBinary = "hermetic"
 
 // remediateGitattributes content-pins .gitattributes exactly: created if
 // missing, overwritten if drifted (safe: the whole file is defined by limen —
