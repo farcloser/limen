@@ -205,8 +205,8 @@ links: (_banner "security" "links")
 # vulnerability in a pinned tool is seen the day the advisory lands, whoever
 # built it. The binaries the pinned toolchain builds here (.limen/tools/go.mod) are
 # the go vuln lane's; this one is for what we did not build. Enumerated from
-# the store's links: `hermetic which` answers only for the names this
-# repository's pins provide, and `go version -m` tells a Go executable from the rest.
+# the manifest: every name a tool provides on this host, the file `hermetic
+# which` says it runs, and `go version -m` tells a Go executable from the rest.
 #
 # Named, not yet in the default set: its first run found every pinned Go
 # binary but the toolchain's own, golangci-lint and limen carrying known
@@ -216,13 +216,13 @@ binaries: (_banner "security" "binaries") (_go-tool "govulncheck" "golang.org/x/
     #!/usr/bin/env bash
     set -euo pipefail
     db=$(cat "$LIMEN_BUILD/vulndb.url")
-    bin="$(hermetic root-dir)/bin"
+    names=$(hermetic list --json | jq -r '.tools[].name' | while IFS= read -r tool; do
+        hermetic show --json "$tool" | jq -r '.platforms[] | select(.host) | .provides[].name'
+    done)
     # A newline-delimited list, not an associative array: macOS ships bash 3.
     seen=$'\n'
     fail=0
-    for proxy in "$bin"/*; do
-        name=${proxy##*/}
-        name=${name%.exe}
+    for name in $names; do
         path=$(hermetic which "$name" 2>/dev/null) || continue
         [ -f "$path" ] || continue
         case "$seen" in *$'\n'"$path"$'\n'*) continue;; esac

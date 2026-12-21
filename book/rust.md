@@ -11,17 +11,12 @@ it alone is captured from the ambient PATH. A rustup-managed cargo in `~/.cargo/
 exactly the machine tool the hermetic PATH exists to hide, and, unlike brew, it has a pin
 story. The toolchain is pinned in two halves:
 
-- **rustup itself through the toolset.** `rust-lang/rustup` is an `http` package from the
-  project's own static host, checksum-verified against the `.sha256` published next to each
-  installer: the sourcing ladder's rung 2 without the signature, since rustup publishes none
-  for the installer, so a bump is verified by hand like every other checksum-only pin. The
-  entry is carried by the local registry for now: the standard registry's, with two changes
-  for two defects in the [known upstream bugs](./upstream.md), the checksum file read by
-  pattern (aqua records the posix checksums under one wrong environment otherwise) and the
-  Windows download URL ending in `.exe` (the standard entry's answers 404). The pin lives in
-  the Rust repository's `.hermetic/hermetic.yaml` as `rust-lang/rustup@<version>` with
-  `registry: local` (`just do tools add rust-lang/rustup`), not in the baseline: no
-  other repository pays for it. What it links is `rustup-init`.
+- **rustup itself through the toolset.** `rust-lang/rustup` is fetched from the project's
+  own static host: the sourcing ladder's rung 2 without the signature, since rustup
+  publishes none for the installer, so its entry says which protection it gives up, and
+  why, and a bump is verified by hand like every other pin with no signature. The entry
+  lives in the Rust repository's own `.hermetic/hermetic.toml` (`just do tools add`), not in
+  the baseline: no other repository pays for it. What it provides is `rustup-init`.
 - **The toolchain through `rust-toolchain.toml`.** rustup reads it from the working tree, so
   the channel and components are a committed, reviewed file, the same shape as `go.mod`'s
   `go` line, and rustup verifies what it downloads against the release manifest. The
@@ -62,8 +57,8 @@ project's default.
 - `build rust`: the release binaries for this host, in cargo's own `target/release/`.
   `build rust targets <triple>…`: a release build per target into
   `target/<triple>/release/`, linked through the project's pinned zig (`ziglang/zig` in
-  `.hermetic/hermetic.yaml`) by the project's pinned cargo-zigbuild
-  (`rust-cross/cargo-zigbuild`, a standard-registry package): one C toolchain for the C and
+  `.hermetic/hermetic.toml`) by the project's pinned cargo-zigbuild
+  (`rust-cross/cargo-zigbuild`): one C toolchain for the C and
   the Rust builds, so a crate with a C dependency builds the same way, and a macOS or
   Windows target links from any host (zig ships the libSystem stubs and the MinGW-w64 CRT).
   cargo-zigbuild maps the triple to a zig target and keeps the list of linker arguments

@@ -25,13 +25,14 @@ up; none requires a newer release.
 - **`.0`, unless a dependency needs a later patch.** The directive is the minimum a builder
   and every consumer must run: a module saying `go 1.N.8` refuses to build with `1.N.4`
   under `GOTOOLCHAIN=local`, and forces every importer up with it. Patch fixes reach a build
-  through the toolchain the repository pins (its own aqua `golang/go` pin, kept at the latest
-  release), not through the directive. A module cannot sit below its dependencies, though:
-  with a dependency on `go 1.N.8`, a module on `go 1.N.0` refuses to build, and
-  `go mod tidy` raises it to `1.N.8`. So the directive is the higher of `1.N.0` and the
-  highest any dependency requires; `go mod edit -go=1.N.0` followed by `go mod tidy` lands
-  on it. `go mod init` writes whatever patch level the toolchain that ran it had, which is
-  how repositories drift across a line; a new module's directive is settled the same way.
+  through the toolchain the repository pins (its own `go` entry in
+  `.hermetic/hermetic.toml`, kept at the latest release), not through the directive. A
+  module cannot sit below its dependencies, though: with a dependency on `go 1.N.8`, a
+  module on `go 1.N.0` refuses to build, and `go mod tidy` raises it to `1.N.8`. So the
+  directive is the higher of `1.N.0` and the highest any dependency requires; `go mod edit
+  -go=1.N.0` followed by `go mod tidy` lands on it. `go mod init` writes whatever patch
+  level the toolchain that ran it had, which is how repositories drift across a line; a new
+  module's directive is settled the same way.
 - **Not the bare `go 1.N`.** Go orders `1.N` before `1.N`'s release candidates, so it
   admits a toolchain that is not a release; `1.N.0` is the release.
 - **A dependency that needs a newer release waits.** Taking a dependency on `go 1.(N+1)`
@@ -93,8 +94,8 @@ both are decided once, for the fleet.
 
 A function ported from the standard library — `os.CreateTemp` under another share mode,
 `syscall.Open` with `FILE_SHARE_DELETE` — drifts as upstream moves. When it is touched,
-it is read beside the current toolchain's source, the one aqua pins under
-`pkgs/http/golang.org/dl/`, function by function, and each difference is adopted or
+it is read beside the current toolchain's source, the pinned one (`go env GOROOT`
+names it), function by function, and each difference is adopted or
 named: a divergence kept goes in the package doc with the platforms or versions it
 concerns, so the next reader comparing the two does not find it again, and one adopted
 gets the differential check beside the original. The source is the reference, never

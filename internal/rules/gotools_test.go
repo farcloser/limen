@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/farcloser/limen"
 	"github.com/farcloser/limen/internal/rules"
 )
 
@@ -307,78 +308,6 @@ func TestGoToolsRequiresDirectives(t *testing.T) {
 	}
 }
 
-func TestAquaRejectsRetiredPackage(t *testing.T) {
-	t.Parallel()
-
-	files := compliantFiles()
-
-	// A Go-built tool pinned as a package: the tools module declares it now,
-	// and the message says the entry is retired and names it.
-	files[".hermetic/hermetic.yaml"] = canonicalAquaWith(t, "packages:\n",
-		"packages:\n  - name: github.com/forkcloser/git-validation/cmd/git-validation@v0.1.1\n    registry: local\n")
-
-	f := findingByRule(rules.Check(writeRepo(t, files), rules.DefaultPolicy()), "aqua")
-	if f.OK() {
-		t.Fatal("a retired canonical package should fail")
-	}
-
-	if !strings.Contains(f.Message, "retired") ||
-		!strings.Contains(f.Message, "github.com/forkcloser/git-validation/cmd/git-validation") {
-		t.Errorf("message did not explain the retirement: %s", f.Message)
-	}
-
-	// The prebuilt golangci-lint is retired the same way: an isolated module
-	// builds it now, and a manifest still pinning the binary fails.
-	files[".hermetic/hermetic.yaml"] = canonicalAquaWith(t, "packages:\n",
-		"packages:\n  - name: golangci/golangci-lint@v2.0.0\n")
-
-	f = findingByRule(rules.Check(writeRepo(t, files), rules.DefaultPolicy()), "aqua")
-	if f.OK() || !strings.Contains(f.Message, "golangci/golangci-lint") {
-		t.Fatalf("a manifest pinning the prebuilt golangci-lint should fail naming it, got: %+v", f)
-	}
-
-	// So are the prebuilt Go tools the tool directives replaced.
-	for _, pin := range []string{"gotestyourself/gotestsum@v1.0.0", "forkcloser/yamlfmt@v0.1.0"} {
-		files[".hermetic/hermetic.yaml"] = canonicalAquaWith(t, "packages:\n", "packages:\n  - name: "+pin+"\n")
-
-		name, _, _ := strings.Cut(pin, "@")
-
-		f = findingByRule(rules.Check(writeRepo(t, files), rules.DefaultPolicy()), "aqua")
-		if f.OK() || !strings.Contains(f.Message, name) {
-			t.Errorf("a manifest pinning the prebuilt %s should fail naming it, got: %+v", name, f)
-		}
-	}
-}
-
-// TestFixLeavesRetiredPackages: a retired pin is the project's entry, so fix
-// leaves the manifest untouched and ends advisory, naming the entry to delete.
-func TestFixLeavesRetiredPackages(t *testing.T) {
-	t.Parallel()
-
-	files := compliantFiles()
-	files[".hermetic/hermetic.yaml"] = canonicalAquaWith(t, "packages:\n",
-		"packages:\n  - name: golang.org/x/vuln/cmd/govulncheck@v1.7.0\n    registry: local\n")
-	dir := writeRepo(t, files)
-
-	var advisory *rules.Outcome
-
-	for _, o := range rules.Fix(t.Context(), dir, bootstrapOpts()) {
-		if o.Rule == "aqua" && o.Action == rules.ActionAdvisory {
-			advisory = &o
-		}
-	}
-
-	if advisory == nil || !strings.Contains(advisory.Message, "golang.org/x/vuln/cmd/govulncheck") ||
-		!strings.Contains(advisory.Message, "by hand") {
-		t.Fatalf("fix should end advisory, naming the retired entry to delete by hand, got: %+v", advisory)
-	}
-
-	data, _ := os.ReadFile(filepath.Join(dir, ".hermetic", "hermetic.yaml"))
-	if string(data) != files[".hermetic/hermetic.yaml"] {
-		t.Errorf("fix edited the manifest:\n%s", data)
-	}
-}
-
 func TestFixGoToolsNoOpWhenComplete(t *testing.T) {
 	t.Parallel()
 
@@ -397,7 +326,7 @@ func TestFixGoToolsNoOpWhenComplete(t *testing.T) {
 }
 
 // TestFixGoToolsSeedsWithoutGoMod: a repository without a root go.mod gets a
-// bare `tools` module at the aqua-pinned go, the everywhere set added through
+// bare `tools` module at the pinned go, the everywhere set added through
 // `go get -tool` (the fake go), and the rule then passes.
 func TestFixGoToolsSeedsWithoutGoMod(t *testing.T) {
 	t.Parallel()
@@ -424,7 +353,7 @@ func TestFixGoToolsSeedsWithoutGoMod(t *testing.T) {
 	if !strings.Contains(string(toolsMod), "\nmodule "+"tools"+"\n") ||
 		!strings.Contains(string(toolsMod), "\n"+goDirective+"\n") {
 		t.Errorf(
-			".limen/tools/go.mod lacks the bare module path or the aqua-pinned go directive (%s):\n%s",
+			".limen/tools/go.mod lacks the bare module path or the pinned go directive (%s):\n%s",
 			goDirective,
 			toolsMod,
 		)
@@ -639,9 +568,9 @@ func TestFixGoToolsAdvisoryWithoutGo(t *testing.T) { // Serial by design: t.Sete
 	}
 }
 
-// TestAquaGoDirective: the go directive of a seeded .limen/tools/go.mod comes from
+// TestPinnedGoDirective: the go directive of a seeded .limen/tools/go.mod comes from
 // the repository's own golang/go pin.
-func TestAquaGoDirective(t *testing.T) {
+func TestPinnedGoDirective(t *testing.T) {
 	t.Parallel()
 
 	files := compliantFiles()
@@ -660,14 +589,25 @@ func TestAquaGoDirective(t *testing.T) {
 	}
 }
 
-// canonicalGoVersion is the golang/go version limen's own aqua.yaml pins (the
-// seed), read from the manifest itself so a Renovate bump never breaks the test.
+// canonicalGoVersion is the go version limen's own manifest pins (the seed),
+// read from the manifest itself so a Renovate bump never breaks the test.
 func canonicalGoVersion(t *testing.T) string {
 	t.Helper()
 
-	_, version := canonicalPin(t, "golang/go")
+	_, table, found := strings.Cut(limen.CanonicalProjectTools, "\n[tools.go]\n")
+	if !found {
+		t.Fatal("the canonical manifest has no [tools.go] table")
+	}
 
-	return strings.TrimPrefix(version, "go")
+	for line := range strings.SplitSeq(table, "\n") {
+		if version, isVersion := strings.CutPrefix(line, `version = "`); isVersion {
+			return strings.TrimSuffix(version, `"`)
+		}
+	}
+
+	t.Fatal("the canonical manifest's [tools.go] table has no version")
+
+	return ""
 }
 
 // floorPins are this limen's tool versions as a test names them: godolint in

@@ -3,6 +3,7 @@ package limen_test
 import (
 	"encoding/json"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -49,7 +50,7 @@ func TestRenovatePresetKnowsOurOwnPackages(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var atOnce, aquaTools, goModules, rebuilds *presetRule
+	var atOnce, tools, goModules, rebuilds *presetRule
 
 	for i := range preset.PackageRules {
 		rule := &preset.PackageRules[i]
@@ -63,8 +64,8 @@ func TestRenovatePresetKnowsOurOwnPackages(t *testing.T) {
 		switch {
 		case rule.MinimumReleaseAge == "0 days":
 			atOnce = rule
-		case rule.GroupName == "aqua tools":
-			aquaTools = rule
+		case rule.GroupName == "tools":
+			tools = rule
 		case rule.GroupName == "go modules":
 			goModules = rule
 		case strings.HasPrefix(rule.Versioning, "regex:"):
@@ -72,11 +73,11 @@ func TestRenovatePresetKnowsOurOwnPackages(t *testing.T) {
 		}
 	}
 
-	if atOnce == nil || aquaTools == nil || goModules == nil || rebuilds == nil {
+	if atOnce == nil || tools == nil || goModules == nil || rebuilds == nil {
 		t.Fatalf(
-			"the preset lacks one of the four rules that name our organizations: at once %v, aqua tools %v, go modules %v, rebuild tags %v",
+			"the preset lacks one of the four rules that name our organizations: at once %v, tools %v, go modules %v, rebuild tags %v",
 			atOnce != nil,
-			aquaTools != nil,
+			tools != nil,
 			goModules != nil,
 			rebuilds != nil,
 		)
@@ -97,8 +98,8 @@ func TestRenovatePresetKnowsOurOwnPackages(t *testing.T) {
 			t.Errorf("%s is one of ours, and its releases wait for the cooldown", name)
 		}
 
-		if aquaTools.matches(t, name) {
-			t.Errorf("%s is one of ours, and the aqua tools group takes it", name)
+		if tools.matches(t, name) {
+			t.Errorf("%s is one of ours, and the tools group takes it", name)
 		}
 
 		if goModules.matches(t, name) {
@@ -124,8 +125,8 @@ func TestRenovatePresetKnowsOurOwnPackages(t *testing.T) {
 			t.Errorf("%s is a third party's, and its releases skip the cooldown", name)
 		}
 
-		if !aquaTools.matches(t, name) {
-			t.Errorf("%s is a third party's, and the aqua tools group leaves it out", name)
+		if !tools.matches(t, name) {
+			t.Errorf("%s is a third party's, and the tools group leaves it out", name)
 		}
 
 		if !goModules.matches(t, name) {
@@ -212,7 +213,8 @@ func TestRenovatePresetLeavesTheToolsModulesAlone(t *testing.T) {
 	rule := silenced[0]
 
 	for _, file := range []string{
-		".limen/hermetic.yaml",
+		".limen/hermetic.toml",
+		".limen/hermetic.lock",
 		".limen/renovate.json",
 		".limen/toolsmith/go.mod",
 		".limen/just/tools/go.mod",
@@ -230,7 +232,7 @@ func TestRenovatePresetLeavesTheToolsModulesAlone(t *testing.T) {
 		".limen/tools/nilaway/go.mod",
 		"go.mod",
 		"tools/go.mod",
-		".hermetic/hermetic.yaml",
+		".hermetic/hermetic.toml",
 	} {
 		if rule.takes(t, file) {
 			t.Errorf("%s is the repository's own, and Renovate is silenced in it", file)
@@ -249,10 +251,152 @@ type limenRule struct {
 	Enabled           *bool    `json:"enabled"`
 }
 
-// pinManager is the part of a custom manager the test below reads.
+// pinManager is the part of a custom manager the tests below read.
 type pinManager struct {
-	MatchStrings []string `json:"matchStrings"`
-	Datasource   string   `json:"datasourceTemplate"`
+	MatchStrings   []string `json:"matchStrings"`
+	Datasource     string   `json:"datasourceTemplate"`
+	ExtractVersion string   `json:"extractVersionTemplate"`
+}
+
+// read is what a manager reads off one tool of a manifest.
+type read struct {
+	datasource string
+	depName    string
+	version    string
+	tagPrefix  string
+}
+
+// managersRead runs the preset's managers over a manifest, as Renovate does:
+// each match string over the whole file. Renovate's named groups are
+// JavaScript's, `(?<name>`, which Go spells `(?P<name>`; nothing else in them
+// differs between the two.
+func managersRead(t *testing.T, managers []pinManager, manifest string) []read {
+	t.Helper()
+
+	var reads []read
+
+	for _, manager := range managers {
+		if len(manager.MatchStrings) != 1 || !strings.Contains(manager.MatchStrings[0], "version = ") {
+			continue
+		}
+
+		if manager.ExtractVersion != "^{{{tagPrefix}}}(?<version>.+)$" {
+			t.Errorf("a manager of the manifest reads a release's version by %q, not from behind the tag's prefix",
+				manager.ExtractVersion)
+		}
+
+		pattern, err := regexp.Compile(strings.ReplaceAll(manager.MatchStrings[0], "(?<", "(?P<"))
+		if err != nil {
+			t.Fatalf("a manager's match string does not compile: %v", err)
+		}
+
+		for _, match := range pattern.FindAllStringSubmatch(manifest, -1) {
+			reads = append(reads, read{
+				datasource: manager.Datasource,
+				depName:    match[pattern.SubexpIndex("depName")],
+				version:    match[pattern.SubexpIndex("currentValue")],
+				tagPrefix:  match[pattern.SubexpIndex("tagPrefix")],
+			})
+		}
+	}
+
+	return reads
+}
+
+// TestRenovatePresetReadsEveryToolOfTheManifests: every tool limen's own two
+// manifests pin is read by a manager, at the version the manifest says, and
+// the ones whose tags are not `v` and the version are read with the prefix
+// their manifest gives. A tool no manager reads never moves, and nothing says
+// so.
+func TestRenovatePresetReadsEveryToolOfTheManifests(t *testing.T) {
+	t.Parallel()
+
+	var preset struct {
+		CustomManagers []pinManager `json:"customManagers"`
+	}
+
+	if err := json.Unmarshal([]byte(limen.CanonicalRenovatePreset), &preset); err != nil {
+		t.Fatal(err)
+	}
+
+	manifests := limen.CanonicalProjectTools + "\n" + limen.CanonicalTools
+	reads := managersRead(t, preset.CustomManagers, manifests)
+
+	// A tool's table, up to the next table: its name, and what it says of
+	// where its versions are published.
+	header := regexp.MustCompile(`(?m)^\[tools\.([A-Za-z0-9_-]+)\]$`)
+	source := regexp.MustCompile(`(?m)^source = "https://github\.com/([^/"]+/[^/"]+)/`)
+	tags := regexp.MustCompile(`(?m)^versions = \{ github-tags = "([^"]+)" \}$`)
+	version := regexp.MustCompile(`(?m)^version = "([^"]+)"$`)
+
+	headers := header.FindAllStringSubmatchIndex(manifests, -1)
+	if len(headers) < 10 {
+		t.Fatalf("the manifests name %d tools as this test reads them: it no longer reads them", len(headers))
+	}
+
+	for _, at := range headers {
+		name := manifests[at[2]:at[3]]
+
+		table := manifests[at[1]:]
+		if next := strings.Index(table, "\n["); next >= 0 {
+			table = table[:next]
+		}
+
+		pinned := version.FindStringSubmatch(table)
+		if pinned == nil {
+			t.Errorf("%s has no version line", name)
+
+			continue
+		}
+
+		var repository string
+
+		switch {
+		case tags.MatchString(table):
+			repository = tags.FindStringSubmatch(table)[1]
+		case source.MatchString(table):
+			repository = source.FindStringSubmatch(table)[1]
+		default:
+			t.Errorf(
+				"%s says neither a source on github.com nor whose tags are its versions: nothing can move it",
+				name,
+			)
+
+			continue
+		}
+
+		if !slices.ContainsFunc(reads, func(got read) bool {
+			return got.depName == repository && got.version == pinned[1]
+		}) {
+			t.Errorf("no manager reads %s (%s) at %s", name, repository, pinned[1])
+		}
+	}
+
+	for _, want := range []read{
+		{datasource: "github-tags", depName: "farcloser/limen", tagPrefix: "v"},
+		{datasource: "github-tags", depName: "golang/go", tagPrefix: "go"},
+		{datasource: "github-releases", depName: "lycheeverse/lychee", tagPrefix: "lychee-v"},
+		{datasource: "github-releases", depName: "jqlang/jq", tagPrefix: "jq-"},
+		{datasource: "github-releases", depName: "casey/just", tagPrefix: ""},
+		{datasource: "github-releases", depName: "packcloser/curl", tagPrefix: "v"},
+	} {
+		found := false
+
+		for _, got := range reads {
+			if got.datasource == want.datasource && got.depName == want.depName && got.tagPrefix == want.tagPrefix {
+				found = true
+			}
+		}
+
+		if !found {
+			t.Errorf(
+				"no manager reads %s against %s with the tag prefix %q",
+				want.depName,
+				want.datasource,
+				want.tagPrefix,
+			)
+		}
+	}
 }
 
 // names reports whether the rule is one for limen alone, by its name.
@@ -278,19 +422,18 @@ func TestRenovatePresetMovesLimenFromOneList(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The lists the pin's line is read against: one manager each.
+	// The lists limen's pin is read against: the releases, by the manager of
+	// every tool, and the tags, by its own.
 	pinLists := map[string]int{}
 
-	for _, manager := range preset.CustomManagers {
-		if len(manager.MatchStrings) != 1 || !strings.Contains(manager.MatchStrings[0], ")@(?<currentValue>") {
-			continue
+	for _, got := range managersRead(t, preset.CustomManagers, limen.CanonicalProjectTools) {
+		if got.depName == "farcloser/limen" {
+			pinLists[got.datasource]++
 		}
-
-		pinLists[manager.Datasource]++
 	}
 
 	if len(pinLists) != 2 || pinLists["github-releases"] != 1 || pinLists["github-tags"] != 1 {
-		t.Fatalf("a hermetic pin is read against %v, not once against the releases and once against the tags", pinLists)
+		t.Fatalf("limen's pin is read against %v, not once against the releases and once against the tags", pinLists)
 	}
 
 	var (

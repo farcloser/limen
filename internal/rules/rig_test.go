@@ -1,8 +1,9 @@
 // The rig every test in this package runs against: this test binary doubles
-// as the fake go and the fake aqua, copied under those names into a directory
-// TestMain puts first on PATH. Dispatch is by the name the binary was invoked
-// under, so nothing in the package under test is shaped for the tests; it
-// resolves "go" and "aqua" on PATH exactly as it does for a user.
+// as the fake go and the fake hermetic, copied under those names into a
+// directory TestMain puts first on PATH. Dispatch is by the name the binary
+// was invoked under, so nothing in the package under test is shaped for the
+// tests; it resolves "go" and "hermetic" on PATH exactly as it does for a
+// user.
 
 package rules_test
 
@@ -10,20 +11,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"slices"
 	"strings"
 	"testing"
 
-	"github.com/farcloser/limen"
 	"github.com/farcloser/limen/internal/rules"
 )
-
-// stubChecksums is what the fake aqua writes for `update-checksum`:
-// recognizably NOT limen's canonical checksums, which is the whole point —
-// regenerated, never copied.
-const stubChecksums = `{"stub":true}` + "\n"
 
 // suiteGuardEnv marks the environment of the running suite. The test binary
 // doubles as two stubs, so a child that is this binary and matches neither is
@@ -40,7 +34,7 @@ func TestMain(m *testing.M) {
 		os.Exit(runGoStub())
 	case "hermetic":
 		//revive:disable-next-line:redundant-test-main-exit
-		os.Exit(runAquaStub())
+		os.Exit(runHermeticStub())
 	default:
 		// The suite itself.
 	}
@@ -58,8 +52,8 @@ func TestMain(m *testing.M) {
 	}
 
 	// Every test runs against the fakes: the gotools remediation shells out
-	// on any repository lacking a directive, the aqua one whenever checksums
-	// must be regenerated, and the real tools would reach the network from
+	// on any repository lacking a directive, the tools one whenever a lock is
+	// missing, and the real tools would reach the network from
 	// dozens of parallel tests. Set once, before any test, so tests stay
 	// parallel; the two that need a PATH without the tools set their own.
 	dir, err := installStubs()
@@ -83,7 +77,7 @@ func TestMain(m *testing.M) {
 }
 
 // installStubs copies (or links) this binary into a fresh directory under the
-// names TestMain dispatches on — exactly `go` and `aqua`, plus the extension
+// names TestMain dispatches on — exactly `go` and `hermetic`, plus the extension
 // Windows needs to execute them. Not the test binary's own extension:
 // `rules.test` would yield `go.test`, which TestMain does not recognize, and
 // every child would then run the suite.
@@ -123,46 +117,40 @@ func installStubs() (string, error) {
 	return dir, nil
 }
 
-// runAquaStub mimics the two invocations remediation makes: `policy allow`
-// (silent success) and `update-checksum`, which writes the stub checksums
-// into the working directory (remediation sets cmd.Dir to the repo root).
-func runAquaStub() int {
-	args := os.Args[1:]
-	for _, arg := range args {
-		if arg == "update-checksum" {
-			if err := os.WriteFile(
-				filepath.Join(stubManifestDir(args), "aqua-checksums.json"),
-				[]byte(stubChecksums),
-				0o600,
-			); err != nil {
-				fmt.Fprintf(os.Stderr, "aqua stub: %v\n", err)
+// stubLock is what the fake hermetic writes for `lock`.
+const stubLock = "# the fake hermetic's lock\n"
 
-				return 1
-			}
-		}
+// runHermeticStub mimics the one invocation remediation makes, `lock`, as the
+// real one behaves: it writes the lock of the project HERMETIC_PROJECT names,
+// whatever the working directory, and fails where that project has no
+// manifest.
+func runHermeticStub() int {
+	if len(os.Args) != 2 || os.Args[1] != "lock" {
+		fmt.Fprintf(os.Stderr, "hermetic stub: unexpected arguments %q\n", os.Args[1:])
+
+		return 2
+	}
+
+	project := os.Getenv("HERMETIC_PROJECT")
+	if project == "" {
+		fmt.Fprintln(os.Stderr, "hermetic stub: HERMETIC_PROJECT is not set")
+
+		return 1
+	}
+
+	if _, err := os.Stat(filepath.Join(project, ".hermetic", "hermetic.toml")); err != nil {
+		fmt.Fprintln(os.Stderr, "error: no such project")
+
+		return 14
+	}
+
+	if err := os.WriteFile(filepath.Join(project, ".hermetic", "hermetic.lock"), []byte(stubLock), 0o600); err != nil {
+		fmt.Fprintf(os.Stderr, "hermetic stub: %v\n", err)
+
+		return 1
 	}
 
 	return 0
-}
-
-// stubManifestDir is the directory of the manifest the fake serves, by the
-// binary's precedence (measured): the file -c names, else HERMETIC_CONFIG's
-// when set, else the working directory's .hermetic/hermetic.yaml. The real
-// update-checksum writes the checksums beside the manifest it read, so the
-// fake does too: that is what tells a run on the right tree from a run
-// redirected by a job-wide HERMETIC_CONFIG.
-func stubManifestDir(args []string) string {
-	for index, arg := range args {
-		if arg == "-c" && index+1 < len(args) {
-			return filepath.Dir(args[index+1])
-		}
-	}
-
-	if config := os.Getenv("HERMETIC_CONFIG"); config != "" {
-		return filepath.Dir(config)
-	}
-
-	return ".hermetic"
 }
 
 // resolved reports whether an outcome's action counts as the rule resolved,
@@ -179,20 +167,4 @@ func fileExists(path string) bool {
 	_, err := os.Stat(path)
 
 	return err == nil
-}
-
-// selfPinRE finds the canonical manifest's farcloser/limen pin line, version
-// and all, so a fixture can move it without hardcoding what Renovate bumps.
-var selfPinRE = regexp.MustCompile(`(?m)^( {2}- name: farcloser/limen@)\S+`)
-
-// withSelfPin is the canonical aqua.yaml with the limen pin at version and
-// everything else, the renovate comment included, as it is.
-func withSelfPin(t *testing.T, version string) string {
-	t.Helper()
-
-	if !selfPinRE.MatchString(limen.CanonicalAquaYAML) {
-		t.Fatal("the canonical aqua.yaml carries no farcloser/limen pin")
-	}
-
-	return selfPinRE.ReplaceAllString(limen.CanonicalAquaYAML, "${1}"+version)
 }
