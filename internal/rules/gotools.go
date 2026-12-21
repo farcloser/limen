@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 )
@@ -16,8 +15,8 @@ import (
 // The gotools rule: every repository declares the Go-built tools the shared
 // recipes run as `tool` directives in .limen/tools/go.mod, a module of its own, so
 // each is compiled by the repository's pinned toolchain (see book/tooling.md,
-// "Go-built tools are go.mod tools"). These were aqua go_install packages
-// once; aqua builds such a package one time per tool version, with whichever
+// "Go-built tools are go.mod tools"). A tool manager that builds such a
+// package does so one time per tool version, with whichever
 // project's pinned go ran it first, and then shares the binary across
 // projects — nothing pins the compiler behind the binary that runs, and an
 // analyzer that embeds Go's source loader cannot even read a module newer
@@ -53,7 +52,7 @@ const (
 	// Module-relative paths always join with a slash, whatever the platform.
 	slash = "/"
 
-	// The go directive seeded when neither a root go.mod nor an aqua golang/go
+	// The go directive seeded when neither a root go.mod nor a pinned go
 	// pin says otherwise: the first release with tool directives.
 	fallbackGoDirective = "go 1.24"
 )
@@ -103,23 +102,6 @@ var isolatedGoTools = map[string]string{
 	// development with breaking changes announced; its graph stays its own.
 	"nilaway": "go.uber.org/nilaway/cmd/nilaway",
 }
-
-// goToolsAquaRetired are the aqua packages the tool directives replaced: a
-// manifest still pinning one carries an upstream-built binary beside the
-// one the toolchain builds, and the aqua rule retires it.
-//
-//nolint:gochecknoglobals // immutable baseline data.
-var goToolsAquaRetired = []string{
-	"golangci/golangci-lint",
-	"gotestyourself/gotestsum",
-	"forkcloser/yamlfmt",
-}
-
-// aquaGoPin finds the golang/go pin of an aqua manifest (`golang/go@go1.N.M`,
-// one-line form, which the aqua rule enforces) and captures its version.
-var aquaGoPin = regexp.MustCompile(
-	`(?m)^\s*-\s*name:\s*['"]?golang/go@go(\S+?)['"]?\s*(#.*)?$`,
-)
 
 // ToolPins are the module versions limen's own tools modules require, read
 // from their go.mod files: what fix seeds a missing tool directive at, so a
@@ -206,9 +188,7 @@ func goModRequires(gomod string) map[string]string {
 
 // requiredGoTools lists the tool packages a repository must declare: the
 // everywhere set, plus the analyzers and the test runner when the root
-// carries a go.mod (rootMod is its text, nil when there is none). The aqua rule's retired set is built
-// from these same tables (retiredCanonicalPkgs): one doctrine, two rules
-// enforcing its two halves from one source.
+// carries a go.mod (rootMod is its text, nil when there is none).
 func requiredGoTools(rootMod []byte) []string {
 	if rootMod == nil {
 		return slices.Clone(goToolsEverywhere)
@@ -534,7 +514,7 @@ func missingGoModToolsMessage(missing []string) string {
 
 // remediateGoTools makes .limen/tools/go.mod carry the required tools: it writes a bare
 // .limen/tools/go.mod when there is none (module path <root>/tools and the root's
-// go directive in a Go repository; `tools` and the aqua-pinned go elsewhere),
+// go directive in a Go repository; `tools` and the pinned go elsewhere),
 // adds the missing directives there with `go get -tool` at the versions this
 // limen's own tools modules pin (pins; never @latest, which would make the
 // seeded version depend on the day fix ran), raises any other requirement
@@ -674,7 +654,7 @@ func ensureGoToolsModule(root string, rootMod []byte) (string, *Outcome) {
 		return "", nil
 	}
 
-	seed := bareToolsGoMod(string(rootMod), aquaGoDirective(root))
+	seed := bareToolsGoMod(string(rootMod), pinnedGoDirective(root))
 	if err := writeFile(root, goToolsModFile, seed); err != nil {
 		advisory := goToolsAdvisory(goToolsModFile, "could not write "+goToolsModFile+": "+err.Error())
 
@@ -797,7 +777,7 @@ func remediateIsolatedGoTool(ctx context.Context, root string, rootMod []byte, n
 	}
 
 	if _, err := readRepoFile(root, modFile); err != nil {
-		seed := bareGoMod(string(rootMod), aquaGoDirective(root), goToolsModulePath+slash+name,
+		seed := bareGoMod(string(rootMod), pinnedGoDirective(root), goToolsModulePath+slash+name,
 			"// "+name+"'s own module: its dependency graph stays exactly its upstream's,\n"+
 				"// which a shared tools module could not promise (book/tooling.md).\n")
 		if err := writeFile(root, modFile, seed); err != nil {
@@ -821,7 +801,7 @@ func remediateIsolatedGoTool(ctx context.Context, root string, rootMod []byte, n
 // (rootMod non-empty) the module path is the root's with /tools appended and
 // the go directive is the root's, so the tools are built for the same
 // language version as the project; elsewhere the module is `tools` and the
-// go directive is the caller's (the aqua-pinned go, see aquaGoDirective).
+// go directive is the caller's (the pinned go, see pinnedGoDirective).
 func bareToolsGoMod(rootMod, goDirective string) string {
 	return bareGoMod(rootMod, goDirective, goToolsModulePath,
 		"// The Go-built tools the shared recipes run, pinned as tool directives\n"+
@@ -853,17 +833,24 @@ func bareGoMod(rootMod, goDirective, pathSuffix, comment string) string {
 	return comment + moduleDirective + module + "\n\n" + goLine + "\n"
 }
 
-// aquaGoDirective is the go directive matching the repository's aqua golang/go
-// pin — the toolchain that will build the tools, so the seeded module can
-// never ask for a newer go than the one on the hermetic PATH. Without a
-// manifest or a pin, the fallback.
-func aquaGoDirective(root string) string {
-	m := aquaGoPin.FindStringSubmatch(string(readAquaPins(root)))
-	if m == nil {
-		return fallbackGoDirective
+// pinnedGoDirective is the go directive matching the go the repository pins
+// ([tools.go] in its manifest) — the toolchain that will build the tools, so
+// the seeded module can never ask for a newer go than the one hermetic
+// provides. Without a manifest or a pin, the fallback.
+func pinnedGoDirective(root string) string {
+	for _, table := range tomlTables(readToolPins(root)) {
+		if table.header != toolsGoHeader {
+			continue
+		}
+
+		for raw := range strings.SplitSeq(table.body, "\n") {
+			if version, found := tomlString(raw, toolsVersionKey); found {
+				return "go " + version
+			}
+		}
 	}
 
-	return "go " + m[1]
+	return fallbackGoDirective
 }
 
 // runGo runs the pinned go with args in dir and returns "" on success, or a

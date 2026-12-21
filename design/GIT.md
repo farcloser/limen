@@ -8,16 +8,16 @@ with a Go implementation; and a scoped `limen-git` covering only what limen and 
 recipes use. The build trials and their measurements were run that day; the inventory of
 what limen and the recipes ask of git was checked against this tree
 (`internal/github/infer.go`, `internal/rules/fix.go`, the `.limen/just` modules, the
-checksum workflow). Versions are as-researched, not pinned here.
+relock workflow). Versions are as-researched, not pinned here.
 
 ## Why
 
-Every other tool on the hermetic PATH is pinned by aqua or built by the pinned toolchain.
-git is the exception: Apple's Command Line Tools on macs (`/usr/bin` is on the hermetic
-PATH), Ubuntu's package on the runners, Git for Windows on windows. Three gits, three
-versions, one set of recipes parsing their output. That is the shape curl was in before
-`packcloser/curl`, and the same question follows: what does the rig actually need, and
-which of the three answers gives it at the least cost.
+Every other tool on the hermetic PATH is pinned in the manifest or built by the pinned
+toolchain. git is the exception, a program of the host the manifest names: Apple's Command
+Line Tools on macs, Ubuntu's package on the runners, Git for Windows on windows. Three gits,
+three versions, one set of recipes parsing their output. That is the shape curl was in
+before `packcloser/curl`, and the same question follows: what does the rig actually need,
+and which of the three answers gives it at the least cost.
 
 ## What the rig asks of git
 
@@ -34,7 +34,7 @@ The canonical just modules, exact invocations:
 | `main.just` | `git remote get-url origin`, `git describe --tags --abbrev=0`, `git rev-parse --short HEAD`, `git log --max-count=1 --format=%cd --date=short` |
 | `build-go.just` | `git describe --tags --always --dirty`, four sites |
 | `release.just` | `git status --porcelain`, `git status --short`, `git rev-parse -q --verify "refs/tags/<tag>^{commit}"`, `git rev-parse HEAD`, `git cat-file tag refs/tags/<tag>` (grepped for a SIGNATURE block), `git tag -s`, `git tag -d`, `git push origin HEAD`, `git push origin refs/tags/<tag>`, `git describe --exact-match --tags HEAD` |
-| `update-aqua-checksum.yaml` | `git status --porcelain` and `-z`, `git rev-parse HEAD`; the commit itself goes through GraphQL `createCommitOnBranch`, already no `git commit` or push |
+| `limen-relock.yaml` | `git status --porcelain` and `-z`, `git rev-parse HEAD`; the commit itself goes through GraphQL `createCommitOnBranch`, already no `git commit` or push |
 
 Pinned tools that exec git themselves: git-validation (`rev-list`, `log`); gh (about
 thirteen subcommands: `config`, `remote`, `checkout`, `branch`, `tag`, `symbolic-ref`,
@@ -83,7 +83,7 @@ not how it was built. Weaker than curl-for-win's cosign bundle; the executables 
 Authenticode signatures. Git for Windows differs from the upstream release it tracks in 232
 files, and upstream's Makefile knows the MinGW target only under `MSYSTEM` inside MSYS2, so
 building our own windows git means MSYS2 on a windows runner plus their patches: not worth
-it. aqua's standard registry has no git package.
+it.
 
 Gotchas that would shape the rig:
 
@@ -91,11 +91,11 @@ Gotchas that would shape the rig:
   lines) via cargo by default, and the project has announced Rust becomes mandatory in 3.0.
   Alpine has cargo.
 - `RUNTIME_PREFIX` must be on so git finds `libexec/git-core` relative to its own binary
-  wherever aqua installs it; the trial used a fixed prefix.
+  wherever hermetic unpacks it; the trial used a fixed prefix.
 - git is a tree, not one binary: `bin/git` plus `libexec/git-core`. The one helper that
-  matters is `git-remote-http` (`git-remote-https` is a symlink to it). The 33 other distinct
-  files are shell, perl and python front ends we would drop. An aqua entry exposes `git`; the
-  tree comes along.
+  matters is `git-remote-http` (`git-remote-https` is a symlink to it). The 33 other
+  distinct files are shell, perl and python front ends we would drop. A manifest entry
+  provides `git`; the tree comes along.
 - CA bundle: git through this libcurl did not find the host bundle
   (`/etc/ssl/certs/ca-certificates.crt` on Alpine) until `GIT_SSL_CAINFO` named it, while the
   curl binary from the same package finds it on its own. Either ship a bundle beside git or
@@ -112,7 +112,7 @@ Gotchas that would shape the rig:
 
 Effort: `packcloser/curl`'s rig is 527 lines across seven files; git's would be the same
 shape with our own build script of about a hundred lines per posix leg in place of
-curl-for-win's, a `pins.yaml` entry against the kernel.org tarball (verified download; the
+curl-for-win's, a pinned artifact for the kernel.org tarball (verified download; the
 maintainer's PGP `.sign` is available too), Renovate on `git/git` tags and on Git for
 Windows releases. A first release is a day or two. Then OpenSSH is the next unpinned tool.
 
