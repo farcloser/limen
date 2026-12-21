@@ -747,8 +747,9 @@ and approves the runs of the final head. The recipe is the project's code, and w
 includes the artifact the branch has just bumped, so the job that executes it writes
 nothing, and what it hands over is held to the declaration as a clean checkout reads it: a
 path changed outside `.converge` fails that job, and nothing of the run is committed. That
-last job runs nothing the branch declares, not even its pins: the runner's own tools read
-the recipe's archive entry by entry and never unpack it. A declared file is committed under
+last job runs nothing the branch declares, not even its pins: what the recipe's job hands
+over is one JSON document, each name with its bytes, and the runner's own `jq` reads it. A
+name is then a string and nothing more, no archive is opened, and nothing is unpacked. A declared file is committed under
 the name the declaration gives it. Under a declared directory the names are the run's own,
 which is what a directory entry grants: each is held to plain path segments below that
 directory (none empty, `.`, `..` or `.git`, no control character), a file is written whether
@@ -765,7 +766,7 @@ a plain `go mod tidy`, which in a test module adds a requirement of the parent t
 `lint go mod` holds to be untidy, so a bump there arrived red. The same job that writes
 nothing runs `just do fix go mod` before the project's recipe, and the last job commits the
 two files under the same rule as a declared file: their names from its own checkout, their
-bytes from the archive. The recipe tidies every module of the tree; a change it makes
+bytes from the document. The recipe tidies every module of the tree; a change it makes
 anywhere else is one nothing declares, and fails the job like any other. A repository with a
 test module and no `.converge` runs the two jobs for this alone.
 

@@ -33,7 +33,8 @@
 #   runner's own tools and this file. `converge`, the one job that runs a
 #   recipe, holds contents: read and nothing else.
 # - What `converge` produced reaches the branch as file contents, never as
-#   code: its archive is read entry by entry and never unpacked, for what
+#   code: it hands over one document, each name with its bytes, which
+#   `finish` reads as data and nothing unpacks, for what
 #   .converge names and each test module's go.mod and go.sum alone, read by
 #   `finish` from the head it checks out itself: tracked regular files, and
 #   directories of tracked files, each
@@ -298,24 +299,38 @@ jobs:
         run: just converge
 
       - name: Collect what it changed
+        # One JSON document, each name with the base64 of its bytes: `status`,
+        # git's own, and `files/<path>` for every regular file it names. JSON
+        # because the job that reads it holds a write token and has jq: a
+        # name is then a string, compared as one, and no archive is opened
+        # there. One object a line, merged once: rewriting the document for
+        # each file would read it as many times as there are files.
         run: |
           out="${RUNNER_TEMP}/converge"
-          mkdir -p "${out}/files"
-          git status --porcelain -z --untracked-files=all > "${out}/status"
+          mkdir -p "${out}"
+          work="$(mktemp -d)"
+          trap 'rm -rf "${work}"' EXIT
+          member() {
+            base64 -w0 "$2" > "${work}/blob"
+            jq -c -n --arg name "$1" --rawfile contents "${work}/blob" \
+              '{($name): ($contents | rtrimstr("\n"))}' >> "${work}/members"
+          }
+          git status --porcelain -z --untracked-files=all > "${work}/status"
+          member status "${work}/status"
           while IFS= read -r -d '' entry; do
             path="${entry:3}"
             if [ -f "${path}" ] && [ ! -L "${path}" ]; then
-              mkdir -p "${out}/files/$(dirname "${path}")"
-              cp "${path}" "${out}/files/${path}"
+              member "files/${path}" "${path}"
             fi
-          done < "${out}/status"
+          done < "${work}/status"
+          jq -c -s 'add' "${work}/members" > "${out}/converge.json"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: converge
-          path: ${{ runner.temp }}/converge
-          # A derived file under a dot directory is a file like another.
-          include-hidden-files: true
+          # The file as it is, in no archive, under its own name: the
+          # action names such an artifact after its file.
+          path: ${{ runner.temp }}/converge/converge.json
+          archive: false
           if-no-files-found: error
           retention-days: 1
           # A rerun of the job finds the name taken on the run.
@@ -324,8 +339,8 @@ jobs:
   finish:
     # Runs when there is a head to approve or a converge to judge, whatever
     # became of `converge` itself. No hermetic here: the job needs git, jq,
-    # curl, python3 and gh, which the runner has, and a job that links no
-    # pin runs nothing the branch chose.
+    # curl and gh, which the runner has, and a job that links no pin runs
+    # nothing the branch chose.
     needs: [update, converge]
     if: ${{ !cancelled() && needs.update.result == 'success' && (needs.update.outputs.oid != '' || needs.update.outputs.converge == 'true') }}
     runs-on: ubuntu-24.04
@@ -345,11 +360,10 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: needs.converge.result == 'success'
         with:
-          name: converge
+          name: converge.json
           path: ${{ runner.temp }}/converge
-          # The archive as it was uploaded: the step below reads entries by
-          # name and unpacks nothing, so no extractor writes anything in a
-          # job that holds a write token.
+          # The file as it was uploaded, whatever it holds: no extractor
+          # runs in a job that holds a write token.
           skip-decompress: true
 
       - name: Commit what converge changed, within what the project declares
@@ -457,16 +471,27 @@ jobs:
             done < "${work}/declared-dirs"
             return 1
           }
-          # One archive, whatever the action named it, read one entry at a
-          # time by its exact name and never unpacked: a link or a path in
-          # it goes nowhere, and a name is no pattern. 3 is "no such entry".
-          archive="$(find "${RUNNER_TEMP}/converge" -maxdepth 1 -type f)"
-          if [ ! -f "${archive}" ]; then
-            echo "::error::the converge artifact is not one archive: ${archive}"
+          # One file, whatever the action named it: one JSON object, each
+          # name with the base64 of its bytes. jq looks a name up as the
+          # string it is, so a name is no pattern and no path, and nothing
+          # is unpacked. 3 is "no such entry".
+          document="$(find "${RUNNER_TEMP}/converge" -maxdepth 1 -type f)"
+          if [ ! -f "${document}" ]; then
+            echo "::error::the converge artifact is not one file: ${document}"
+            exit 1
+          fi
+          if ! jq -e -s 'length == 1 and (.[0] | type == "object" and all(.[]; type == "string"))' "${document}" > /dev/null; then
+            echo "::error::the converge artifact is not one object of names and contents"
             exit 1
           fi
           entry() {
-            python3 -I -c 'import sys, zipfile; z = zipfile.ZipFile(sys.argv[1]); n = sys.argv[2]; sys.exit(3) if n not in z.namelist() else sys.stdout.buffer.write(z.read(n))' "${archive}" "$1"
+            case "$(jq --arg name "$1" 'has($name)' "${document}")" in
+              true) ;;
+              false) return 3 ;;
+              *) return 1 ;;
+            esac
+            jq -j --arg name "$1" '.[$name]' "${document}" > "${work}/encoded" || return 1
+            base64 -d < "${work}/encoded" || return 1
           }
           if ! entry status > "${work}/status"; then
             echo "::error::the converge artifact carries no status"
@@ -516,8 +541,8 @@ jobs:
             exit 1
           fi
           # A declared file is committed under the declaration's name, this
-          # checkout's word, and never the archive's or the status's: each
-          # one whose entry the archive carries and whose bytes differ.
+          # checkout's word, and never the document's or the status's: each
+          # one whose entry the document carries and whose bytes differ.
           printf '[]' > "${work}/additions.json"
           while IFS= read -r path; do
             found=0
@@ -537,7 +562,7 @@ jobs:
             mv "${work}/next" "${work}/additions.json"
           done < "${work}/declared"
           # Under a declared directory the names are the status's, each held
-          # to that directory above: a file the archive carries is written,
+          # to that directory above: a file the document carries is written,
           # changed or new; one it does not carry is a deletion when the
           # status says so of a file this checkout tracks, and anything else
           # (a link, say, which the collecting step leaves out) fails the
