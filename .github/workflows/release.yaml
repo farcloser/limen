@@ -58,7 +58,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           # shellcheck disable=SC1010 # `do` is just's shared-task namespace, not the shell keyword.
-          just do release --ci
+          hermetic exec -- just do release --ci
 
       # Build provenance for what goreleaser published: every archive, every
       # SBOM and checksums.txt a subject (the cosign bundle beside them is a

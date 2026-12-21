@@ -50,8 +50,8 @@ func TestCachePruneKeepsOneGenerationAFamily(t *testing.T) {
 	// id, key, version, size, newest first, as `gh cache list` sorts them.
 	// The entries whose id starts with "gone" are the ones to delete.
 	listing := [][]string{
-		{"kept-aqua", "aqua-pkgs-Linux-X64-" + newer, "v1"},
-		{"gone-aqua", "aqua-pkgs-Linux-X64-" + older, "v1"},
+		{"kept-tools", "tools-Linux-X64-" + newer, "v1"},
+		{"gone-tools", "tools-Linux-X64-" + older, "v1"},
 		{"kept-go", "go-Linux-X64-go1.2.4-" + newer + "-20261125", "v2"},
 		{"gone-go", "go-Linux-X64-go1.2.3-" + older + "-20261124", "v2"},
 		// A project's own, one family a build group.

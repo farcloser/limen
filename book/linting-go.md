@@ -96,8 +96,8 @@ module to the project.
 content-pinned, created when missing and overwritten when drifted; a missing root `.lint-go.yaml`
 is seeded; a root golangci-lint configuration fails the check and is an advisory on fix, since
 its carve-outs are a human's to move. The driver itself needs no rule: it arrives with the limen
-pin, in the same archive, verified by the same checksum and signature, and the aqua registry
-entry for limen lists both binaries.
+pin, in the same archive, verified by the same checksum and signature, and limen's entry in
+the manifest provides both names.
 
 **Why a driver of our own, and why it ships with limen.** limen has zero external
 dependencies (its `go.mod` requires our own modules, the Go project's `golang.org/x` where one

@@ -147,7 +147,7 @@ jobs:
         run: |
           args=("$LEG")
           [ -z "$VERSION" ] || args+=("$VERSION")
-          just release-build "${args[@]}"
+          hermetic exec -- just release-build "${args[@]}"
 
       # Hand-over to the jobs below, within this run: the assets under a
       # directory of the leg's name, so that the artifact carries the name
@@ -211,7 +211,7 @@ jobs:
       - name: Gather the legs' assets
         run: |
           # shellcheck disable=SC1010 # `do` is just's shared-task namespace, not the shell keyword.
-          just do release-gather .build/legs
+          hermetic exec -- just do release-gather .build/legs
 
       - name: Run what was built
         env:
@@ -220,7 +220,7 @@ jobs:
         run: |
           args=("$LEG")
           [ -z "$VERSION" ] || args+=("$VERSION")
-          just release-smoke "${args[@]}"
+          hermetic exec -- just release-smoke "${args[@]}"
 
   # The canonical release job with the assets riding in, and the one job of
   # this lane that can publish. It exists only in a run the push of a v* tag
@@ -267,7 +267,7 @@ jobs:
       - name: Gather the legs' assets
         run: |
           # shellcheck disable=SC1010 # `do` is just's shared-task namespace, not the shell keyword.
-          just do release-gather .build/legs
+          hermetic exec -- just do release-gather .build/legs
 
       # goreleaser builds nothing: it runs the project's verify-assets, writes
       # checksums.txt over the assets, signs it keyless and publishes.
@@ -276,7 +276,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           # shellcheck disable=SC1010 # `do` is just's shared-task namespace, not the shell keyword.
-          just do release --ci
+          hermetic exec -- just do release --ci
 
       # Build provenance for what goreleaser published: every asset the legs
       # made and checksums.txt, so nothing fetched goes unattested. The signer
@@ -324,9 +324,9 @@ jobs:
       - name: Gather the legs' assets
         run: |
           # shellcheck disable=SC1010 # `do` is just's shared-task namespace, not the shell keyword.
-          just do release-gather .build/legs
+          hermetic exec -- just do release-gather .build/legs
 
       - name: Rehearse the release
         run: |
           # shellcheck disable=SC1010 # `do` is just's shared-task namespace, not the shell keyword.
-          just do release --local --dry-run
+          hermetic exec -- just do release --local --dry-run

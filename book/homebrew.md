@@ -20,20 +20,21 @@ formulas.
 Two deliberate exceptions, named because they cut against doctrine:
 
 - **brew is not on the hermetic PATH and never will be.** It is a machine-layer package
-  manager that aqua cannot pin, and the PATH exclusion exists to stop machine tools
-  substituting for pinned ones — but brew substitutes for nothing here; it *is* the
-  subject under test. The shared `main.just` captures its location from the **ambient**
-  PATH at startup, before the hermetic PATH locks down (`BREW_BIN`, overridable by
-  exporting it) — the invoking shell knows where brew lives, whatever the prefix — and
-  the recipes fail with guidance when the capture came up empty; the hermetic PATH
-  itself is untouched. `style` (with its fixing twin) and `audit` may each run from a brew
-  of the project's own instead: `BREW_STYLE_BIN` and `BREW_AUDIT_BIN`, exported in the
-  root `.justfile`, default to `BREW_BIN`, so a tap that lints with a pinned Homebrew of
-  its own (a release extracted under `.build`, pinned in `pins.yaml`, never the machine's
-  prefix) points both at it and still installs with the machine's brew in `test`, the one
-  lane that installs for real. The machine's brew cannot run under a session sandbox (it
-  writes under its own prefix and its caches) and refuses a tap it already has installed,
-  so without the knobs `just lint` in a tap repository is CI-only.
+  manager that hermetic cannot pin, at a place of the machine's choosing where a manifest
+  names one file per operating system, and the PATH exclusion exists to stop machine tools
+  substituting for pinned ones — but brew substitutes for nothing here; it *is* the subject
+  under test. Whoever runs the recipes hands its location in as a file (`BREW_BIN`, which
+  limen's baseline names in its `pass-env`) — the invoking shell knows where
+  brew lives, whatever the prefix — and the recipes fail with guidance when it is empty; the
+  hermetic PATH itself is untouched. `style` (with its fixing twin) and `audit` may each run
+  from a brew of the project's own instead: `BREW_STYLE_BIN` and `BREW_AUDIT_BIN`, exported
+  in the root `.justfile`, default to `BREW_BIN`, so a tap that lints with a pinned Homebrew
+  of its own (a release extracted under `.build`, pinned as an artifact in
+  `.hermetic/hermetic.toml`, never the machine's prefix) points both at it and still
+  installs with the machine's brew in `test`, the one lane that installs for real. The
+  machine's brew cannot run under a session sandbox (it writes under its own prefix and its
+  caches) and refuses a tap it already has installed, so without the knobs `just lint` in a
+  tap repository is CI-only.
 - **brew needs a tap identity, for `audit` and for `style` alike.** brew addresses
   formulas by tap name, never by path, and reads a tap's own RuboCop configuration
   (`tap_rubocop_style.yml`) only for files it can place in a tap: the same files by their

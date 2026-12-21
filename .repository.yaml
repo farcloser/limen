@@ -1,6 +1,5 @@
 description: "Every rule written, verifiable, enforceable: a book of engineering practices, and limen, the tool that checks, fixes and bootstraps repositories against it (mandatory files, pinned tooling, GitHub settings)"
 topics:
-  - aqua
   - cli
   - developer-tools
   - devtools
