@@ -4,7 +4,7 @@
 // the same diff. GitHub holds a copy; the file is the truth.
 //
 // The file is YAML, and held to one shape, parsed by hand like pins.yaml so
-// limen keeps zero dependencies:
+// limen keeps zero external dependencies:
 //
 //	description: "What it is, in one line: any character but a control one"
 //	homepage: "https://example.org/"

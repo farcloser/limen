@@ -5,6 +5,14 @@
 # carve-outs"). `just do lint go` renders the two on every run.
 golangci:
   linters:
+    settings:
+      depguard:
+        rules:
+          main:
+            # limen has zero external dependencies: what it imports beside
+            # the standard library is ours (book/linting-go.md).
+            allow:
+              - go.farcloser.world/filesystem # the atomic write of .lint-signers
     exclusions:
       rules:
         # Structs in internal/github mirror the GitHub REST API, whose wire

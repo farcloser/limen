@@ -8,7 +8,7 @@
 // version). Nothing about a pin lives anywhere else, so nothing drifts.
 //
 // The format is a fixed YAML shape, parsed by hand like aqua.yaml so limen
-// keeps zero dependencies:
+// keeps zero external dependencies:
 //
 //	pins:
 //	  - name: app

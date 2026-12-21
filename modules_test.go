@@ -63,3 +63,49 @@ func TestGoModuleStatementCopiesAgree(t *testing.T) {
 		t.Error("no recipe body writes the module statement out")
 	}
 }
+
+// TestLimenRequiresNoExternalModule: limen has zero external dependencies.
+// Its go.mod requires our own modules, and the Go project's golang.org/x
+// where one of them needs it, the toolchain's own authors; nothing else,
+// directly or not. go.sum, which also names what those modules bring into
+// the build, holds no other either: an external module arriving through one
+// of ours fails here.
+func TestLimenRequiresNoExternalModule(t *testing.T) {
+	t.Parallel()
+
+	admitted := func(module string) bool {
+		return strings.HasPrefix(module, "go.farcloser.world/") || strings.HasPrefix(module, "golang.org/x/")
+	}
+
+	gomod, err := os.ReadFile("go.mod")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	required := 0
+
+	for _, match := range regexp.MustCompile(`(?m)^(?:require\s+|\t)([^\s()]+)\s+v\S+`).FindAllStringSubmatch(
+		string(gomod), -1,
+	) {
+		required++
+
+		if !admitted(match[1]) {
+			t.Errorf("go.mod requires %s, which is neither ours nor the Go project's", match[1])
+		}
+	}
+
+	if required == 0 {
+		t.Error("go.mod was read as requiring nothing: the test no longer reads it")
+	}
+
+	gosum, err := os.ReadFile("go.sum")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for line := range strings.SplitSeq(strings.TrimSpace(string(gosum)), "\n") {
+		if module, _, _ := strings.Cut(line, " "); !admitted(module) {
+			t.Errorf("go.sum names %s, which is neither ours nor the Go project's", module)
+		}
+	}
+}
