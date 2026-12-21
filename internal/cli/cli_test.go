@@ -5,8 +5,6 @@
 package cli_test
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"io"
 	"maps"
 	"net/http"
@@ -37,22 +35,21 @@ func TestMain(m *testing.M) {
 }
 
 // stubDir builds a directory of stand-ins for the tools the command shells
-// out to — aqua and go as scripts (their arguments carry no shell
-// metacharacters). The aqua stub logs its invocations to <dir>/log. The
+// out to — hermetic and go as scripts (their arguments carry no shell
+// metacharacters). The hermetic stub logs its invocations to <dir>/log. The
 // caller puts the directory first on PATH with t.Setenv, which is what makes
 // those tests serial.
 func stubDir(t *testing.T) string {
 	t.Helper()
 
 	dir := t.TempDir()
-	aqua := filepath.Join(dir, "hermetic")
-	// update-checksum writes the file the aqua rule then expects, like the
-	// real one would (its content is not judged). Builtins only, never an
-	// external command: with aqua's bin on PATH every coreutils name is an
-	// aqua proxy, which execs `aqua` — this very stub — and recurses without
-	// end. `${0%/*}` is the shell's own dirname.
-	aquaScript := "#!/bin/sh\necho \"$@\" >> \"${0%/*}/log\"\n" +
-		"case \"$*\" in *update-checksum*) echo '{\"stub\":true}' > .hermetic/aqua-checksums.json;; esac\n"
+	hermetic := filepath.Join(dir, "hermetic")
+	// lock writes the file the tools rule then expects, like the real one
+	// would (its content is not judged), in the working directory, which is
+	// the project limen runs it for. Builtins only, never an external
+	// command: `${0%/*}` is the shell's own dirname.
+	hermeticScript := "#!/bin/sh\necho \"$@\" >> \"${0%/*}/log\"\n" +
+		"case \"$*\" in lock) echo '# stub' > .hermetic/hermetic.lock;; esac\n"
 	goStub := filepath.Join(dir, "go")
 	goScript := "#!/bin/sh\n" +
 		"[ \"$1\" = get ] && [ \"$2\" = -tool ] || exit 0\n" +
@@ -60,13 +57,9 @@ func stubDir(t *testing.T) string {
 		"for arg; do echo \"tool ${arg%@*}\" >> go.mod; done\n"
 
 	if runtime.GOOS == "windows" {
-		aqua += ".bat"
-		aquaScript = "@echo off\r\n>> \"%~dp0log\" echo %*\r\n" +
-			// cmd's own substring test, never `find`: under the Git Bash PATH the
-			// tests run with, `find` is GNU find, which takes the word for a path
-			// and fails every call.
-			"set \"args=%*\"\r\n" +
-			"if not \"%args:update-checksum=%\"==\"%args%\" echo {\"stub\":true}> .hermetic\\aqua-checksums.json\r\n" +
+		hermetic += ".bat"
+		hermeticScript = "@echo off\r\n>> \"%~dp0log\" echo %*\r\n" +
+			"if \"%1\"==\"lock\" echo # stub> .hermetic\\hermetic.lock\r\n" +
 			"exit /b 0\r\n"
 		goStub += ".bat"
 		goScript = "@echo off\r\n" +
@@ -80,7 +73,7 @@ func stubDir(t *testing.T) string {
 	}
 
 	// 0o700, not 0o600: the stubs must be executable.
-	for path, content := range map[string]string{aqua: aquaScript, goStub: goScript} {
+	for path, content := range map[string]string{hermetic: hermeticScript, goStub: goScript} {
 		if err := os.WriteFile(path, []byte(content), 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -98,24 +91,23 @@ func compliantRepo(t *testing.T) string {
 	}
 
 	files := map[string]string{
-		"README.md":                     "# Thing",
-		".repository.yaml":              "description: \"A thing\"\ntopics: []\n",
-		"LICENSE":                       "Permission is hereby granted, free of charge.\nTHE SOFTWARE IS PROVIDED \"AS IS\".",
-		".editorconfig":                 rules.CanonicalEditorconfig,
-		".gitignore":                    limen.CanonicalGitignore,
-		".gitattributes":                rules.CanonicalGitattributes,
-		"AGENTS.md":                     rules.CanonicalAgents,
-		"CLAUDE.md":                     limen.CanonicalClaudeSeed,
-		".justfile":                     rules.CanonicalJustfileImport + "\n\nsecurity: do::security::default\n",
-		".hermetic/hermetic.yaml":       limen.CanonicalAquaYAML,
-		".hermetic/aqua-checksums.json": "{}\n",
-		".hermetic/policy.yaml":         rules.CanonicalAquaPolicy,
-		".limen/hermetic-registry.yaml": rules.CanonicalAquaRegistry,
-		".limen/hermetic.yaml":          rules.CanonicalAquaPackages,
-		".limen/lychee.toml":            rules.CanonicalLychee,
-		".limen/.yamlfmt":               rules.CanonicalYamlfmt,
-		".limen/.shellcheckrc":          rules.CanonicalShellcheckrc,
-		".github/actions/setup-hermetic/action.yaml":      limen.CanonicalActionSetupAqua,
+		"README.md":               "# Thing",
+		".repository.yaml":        "description: \"A thing\"\ntopics: []\n",
+		"LICENSE":                 "Permission is hereby granted, free of charge.\nTHE SOFTWARE IS PROVIDED \"AS IS\".",
+		".editorconfig":           rules.CanonicalEditorconfig,
+		".gitignore":              limen.CanonicalGitignore,
+		".gitattributes":          rules.CanonicalGitattributes,
+		"AGENTS.md":               rules.CanonicalAgents,
+		"CLAUDE.md":               limen.CanonicalClaudeSeed,
+		".justfile":               rules.CanonicalJustfileImport + "\n\nsecurity: do::security::default\n",
+		".hermetic/hermetic.toml": limen.CanonicalProjectTools,
+		".hermetic/hermetic.lock": "schema = 1\n",
+		".limen/hermetic.toml":    limen.CanonicalTools,
+		".limen/hermetic.lock":    limen.CanonicalToolsLock,
+		".limen/lychee.toml":      rules.CanonicalLychee,
+		".limen/.yamlfmt":         rules.CanonicalYamlfmt,
+		".limen/.shellcheckrc":    rules.CanonicalShellcheckrc,
+		".github/actions/setup-hermetic/action.yaml":      limen.CanonicalActionSetupHermetic,
 		".github/actions/windows-cache-image/action.yaml": limen.CanonicalActionWindowsCacheImage,
 		".github/actions/cache/action.yaml":               limen.CanonicalActionCache,
 		".github/release.yml":                             limen.CanonicalReleaseNotes,
@@ -265,8 +257,8 @@ func TestBootstrapNeedsADeclaration(t *testing.T) {
 // TestBootstrapProducesCompliantRepo bootstraps a fresh directory and checks
 // that the result passes `limen check`. It shells out to `git init`; if git
 // is absent or the environment forbids it, the test is skipped rather than
-// failed. The stubs on PATH keep the install and gotools steps hermetic and
-// record the aqua calls, so the exact install sequence is asserted instead
+// failed. The stubs on PATH keep the lock, install and gotools steps off the
+// network and record the hermetic calls, so the exact sequence is asserted instead
 // of suppressed.
 // toolsSeededDir is a bootstrap target already carrying limen's own
 // .limen/tools/go.mod: the test binary is a development build, which embeds no tool
@@ -328,14 +320,10 @@ func TestBootstrapProducesCompliantRepo(t *testing.T) { // Serial by design: t.S
 
 	raw, err := os.ReadFile(filepath.Join(stubs, "log"))
 	if err != nil {
-		t.Fatalf("the aqua stub was never invoked: %v", err)
+		t.Fatalf("the hermetic stub was never invoked: %v", err)
 	}
 
-	want := []string{
-		"--log-level warn policy allow .hermetic/policy.yaml",
-		"--log-level warn update-checksum --prune",
-		"--log-level warn install -l",
-	}
+	want := []string{"lock", "install"}
 
 	var got []string
 
@@ -346,7 +334,7 @@ func TestBootstrapProducesCompliantRepo(t *testing.T) { // Serial by design: t.S
 	}
 
 	if !slices.Equal(got, want) {
-		t.Errorf("aqua invocations = %q, want %q", got, want)
+		t.Errorf("hermetic invocations = %q, want %q", got, want)
 	}
 }
 
@@ -428,32 +416,34 @@ func TestBootstrapKnowsItsRepository(t *testing.T) { // Serial by design: t.Sete
 // TestReleaseStampPinsOnlyExactReleases: only an exact release stamp may
 // rewrite the seeded limen pin — every ambiguous form (dev, bare sha,
 // describe suffixes, dirty trees, goreleaser snapshots) is a dev build, whose
-// safe fallback is the embedded pin. Seen from outside through the aqua.yaml
+// safe fallback is the embedded pin. Seen from outside through the manifest
 // a bootstrap writes and the dev-build warning it prints.
 func TestReleaseStampPinsOnlyExactReleases(t *testing.T) { // Serial by design: t.Setenv forbids t.Parallel.
 	stubs := stubDir(t)
 	t.Setenv("PATH", stubs+string(os.PathListSeparator)+os.Getenv("PATH"))
 
-	embedded := regexp.MustCompile(`(?m)^ {2}- name: farcloser/limen@(\S+)`).FindStringSubmatch(limen.CanonicalAquaYAML)
+	pinRE := regexp.MustCompile(`(?m)^\[tools\.limen\]\nsource = "[^"\n]*"\nversion = "([^"\n]+)"$`)
+
+	embedded := pinRE.FindStringSubmatch(limen.CanonicalProjectTools)
 	if embedded == nil {
-		t.Fatal("the canonical aqua.yaml carries no limen pin")
+		t.Fatal("the canonical manifest carries no limen pin")
 	}
 
 	cases := []struct {
 		stamp string
 		want  string
 	}{
-		{"dev", ""},                        // plain go build / go run
-		{"", ""},                           // defensive: empty stamp
-		{"v1.2.3", "v1.2.3"},               // just build go on an exact tag
-		{"1.2.3", "v1.2.3"},                // goreleaser strips the v
-		{"v0.0.0-test.1", "v0.0.0-test.1"}, // prerelease tag
-		{"0.0.0-test.1", "v0.0.0-test.1"},  // prerelease via goreleaser
-		{"v1.2.3-5-g1a2b3c4", ""},          // git describe, commits after tag
-		{"v1.2.3-dirty", ""},               // dirty tree
-		{"v1.2.3-5-g1a2b3c4-dirty", ""},    // both
-		{"1.2.4-SNAPSHOT-1a2b3c4", ""},     // goreleaser --snapshot
-		{"1a2b3c4", ""},                    // bare sha (no tags at all)
+		{"dev", ""},                       // plain go build / go run
+		{"", ""},                          // defensive: empty stamp
+		{"v1.2.3", "1.2.3"},               // just build go on an exact tag
+		{"1.2.3", "1.2.3"},                // goreleaser strips the v
+		{"v0.0.0-test.1", "0.0.0-test.1"}, // prerelease tag
+		{"0.0.0-test.1", "0.0.0-test.1"},  // prerelease via goreleaser
+		{"v1.2.3-5-g1a2b3c4", ""},         // git describe, commits after tag
+		{"v1.2.3-dirty", ""},              // dirty tree
+		{"v1.2.3-5-g1a2b3c4-dirty", ""},   // both
+		{"1.2.4-SNAPSHOT-1a2b3c4", ""},    // goreleaser --snapshot
+		{"1a2b3c4", ""},                   // bare sha (no tags at all)
 	}
 	for _, tc := range cases {
 		dir := toolsSeededDir(t)
@@ -465,7 +455,7 @@ func TestReleaseStampPinsOnlyExactReleases(t *testing.T) { // Serial by design: 
 			t.Fatalf("stamp %q: bootstrap returned %d:\n%s%s", tc.stamp, code, stdout.String(), stderr.String())
 		}
 
-		manifest, err := os.ReadFile(filepath.Join(dir, ".hermetic", "hermetic.yaml"))
+		manifest, err := os.ReadFile(filepath.Join(dir, ".hermetic", "hermetic.toml"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -475,8 +465,8 @@ func TestReleaseStampPinsOnlyExactReleases(t *testing.T) { // Serial by design: 
 			pin = embedded[1]
 		}
 
-		if !strings.Contains(string(manifest), "- name: farcloser/limen@"+pin+" ") {
-			t.Errorf("stamp %q: aqua.yaml pins:\n%s\nwant farcloser/limen@%s", tc.stamp, manifest, pin)
+		if got := pinRE.FindStringSubmatch(string(manifest)); len(got) != 2 || got[1] != pin {
+			t.Errorf("stamp %q: the manifest pins limen at %q, want %s", tc.stamp, got, pin)
 		}
 
 		if warned := strings.Contains(stderr.String(), "dev build"); warned != (tc.want == "") {
@@ -621,76 +611,5 @@ func TestGithubFixUnverifiedPlansNothing(t *testing.T) {
 	// nothing else may, and nothing may fail: a failure is a judgment.
 	if strings.Contains(out.String(), "✗") || !strings.Contains(out.String(), "0 fail ·") {
 		t.Errorf("run(%v) judged a check it could not read:\n%s", args, out.String())
-	}
-}
-
-// TestPinsCommands: `limen pins get` serves a value from the working
-// directory's pins.yaml; `limen pins refresh` brings a stale digest to the
-// bytes at the url; both name their misuse. Serial by design: t.Chdir forbids
-// t.Parallel.
-func TestPinsCommands(t *testing.T) {
-	const tarball = "release bytes"
-
-	server := githubtest.Serve(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = io.WriteString(w, tarball)
-	}))
-	t.Cleanup(server.Close)
-
-	sum := sha256.Sum256([]byte(tarball))
-
-	dir := t.TempDir()
-	manifest := "pins:\n  - name: tool\n    renovate: github-releases example/tool\n    version: 2.0.0\n    url: " +
-		server.URL + "/tool-${version}.tgz\n    verify: download\n    digest:\n      version: 1.0.0\n      sha256: " +
-		strings.Repeat("0", 64) + "\n"
-
-	if err := os.WriteFile(filepath.Join(dir, "pins.yaml"), []byte(manifest), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	var out, errOut strings.Builder
-
-	if code := run([]string{"pins", "refresh", dir}, &out, &errOut); code != 0 {
-		t.Fatalf("pins refresh = %d: %s%s", code, out.String(), errOut.String())
-	}
-
-	if !strings.Contains(out.String(), hex.EncodeToString(sum[:])) {
-		t.Errorf("refresh did not report the new digest: %s", out.String())
-	}
-
-	// get reads the working directory's file, like a recipe would.
-	t.Chdir(dir)
-
-	out.Reset()
-
-	if code := run(
-		[]string{"pins", "get", "tool", "sha256"},
-		&out,
-		io.Discard,
-	); code != 0 ||
-		strings.TrimSpace(out.String()) != hex.EncodeToString(sum[:]) {
-		t.Errorf("pins get sha256 = %d, %q", code, out.String())
-	}
-
-	out.Reset()
-
-	if code := run(
-		[]string{"pins", "get", "tool", "url"},
-		&out,
-		io.Discard,
-	); code != 0 ||
-		strings.TrimSpace(out.String()) != server.URL+"/tool-2.0.0.tgz" {
-		t.Errorf("pins get url = %d, %q", code, out.String())
-	}
-
-	for _, args := range [][]string{
-		{"pins"},
-		{"pins", "frobnicate"},
-		{"pins", "get", "tool"},
-		{"pins", "get", "nope", "url"},
-		{"pins", "get", "tool", "digest"},
-	} {
-		if code := run(args, io.Discard, io.Discard); code != 2 {
-			t.Errorf("run(%v) = %d, want 2", args, code)
-		}
 	}
 }

@@ -16,16 +16,13 @@ const pathReleaseNotes = ".github/release.yml"
 const changelogBlock = "changelog:\n  use: github-native\n"
 
 // sbomsBlock is the `sboms:` section of .release-go.yaml, limen's the same
-// way: one SBOM per archive by the toolset's syft, with hermetic's two
-// variables handed through goreleaser's stripped environment (the reasoning
-// is in limen's own .release-go.yaml, beside the section).
+// way: one SBOM per archive by the toolset's syft (the reasoning is in limen's
+// own .release-go.yaml, beside the section).
 const sbomsBlock = "sboms:\n" +
 	"  - artifacts: archive\n" +
 	"    env:\n" +
 	"      - SYFT_FILE_METADATA_CATALOGER_ENABLED=true\n" +
-	"      - SYFT_CHECK_FOR_APP_UPDATE=false\n" +
-	"      - HERMETIC_ROOT_DIR={{ envOrDefault \"HERMETIC_ROOT_DIR\" \"\" }}\n" +
-	"      - HERMETIC_CONFIG={{ envOrDefault \"HERMETIC_CONFIG\" \"\" }}\n"
+	"      - SYFT_CHECK_FOR_APP_UPDATE=false\n"
 
 // signsBlock is the `signs:` section of .release-go.yaml, limen's the same
 // way: the keyless cosign signature over checksums.txt, made by the release

@@ -19,7 +19,7 @@ const (
 	limenRepository       = "farcloser/limen"
 	reusableSecurity      = "limen-security.yaml"
 	reusableCaches        = "limen-caches.yaml"
-	reusableChecksum      = "limen-update-aqua-checksum.yaml"
+	reusableRelock        = "limen-relock.yaml"
 	reusableVerify        = "limen-verify.yaml"
 	reusableReleaseApple  = "limen-release-apple.yaml"
 	reusableReleaseMatrix = "limen-release-matrix.yaml"
@@ -39,7 +39,7 @@ func callers() []caller {
 	return []caller{
 		{path: pathWorkflowSecurity, reusable: reusableSecurity, canonical: limen.CanonicalWorkflowSecurity},
 		{path: pathWorkflowCaches, reusable: reusableCaches, canonical: limen.CanonicalWorkflowCaches},
-		{path: pathWorkflowChecksum, reusable: reusableChecksum, canonical: limen.CanonicalWorkflowUpdateAquaChecksum},
+		{path: pathWorkflowRelock, reusable: reusableRelock, canonical: limen.CanonicalWorkflowRelock},
 	}
 }
 
@@ -308,8 +308,8 @@ func remediateCaller(root, rule string, item caller, opts FixOptions) Outcome {
 	// may not write a workflow file: a drifted or missing caller is left as it
 	// is and check says what it needs, for a hand push. A file that is not a
 	// caller at all is the workflow from before the lanes moved, met by the
-	// migration bump, whose old checksum workflow still runs under the update
-	// App and may write it: that one write is made.
+	// migration bump, whose old workflow still runs under the update App and
+	// may write it: that one write is made.
 	if opts.RenovateBranch && (err != nil || usesIn(content, item.reusable) != "") {
 		return Outcome{
 			Rule: rule, Action: ActionAdvisory, Path: item.path,

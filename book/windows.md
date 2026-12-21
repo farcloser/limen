@@ -14,8 +14,8 @@ are in [the recipes chapter](./recipes.md).
 
 ## Three kinds of program
 
-- **Native Windows programs**: `just`, `aqua`, `go`, git proper (`git.exe`), PowerShell, the
-  Actions runner. They see Windows paths (`C:\x` and `C:/x` are the same path), resolve
+- **Native Windows programs**: `just`, `hermetic`, `go`, git proper (`git.exe`), PowerShell,
+  the Actions runner. They see Windows paths (`C:\x` and `C:/x` are the same path), resolve
   commands through `PATH` plus `PATHEXT`, and treat file names as case-insensitive.
 - **MSYS2 programs**: Git for Windows' userland under `usr\bin` (`bash`, `env`, `cygpath`,
   the coreutils, `tar`). They see a POSIX tree: `/c/x`, `/usr/bin` mounted on `Git\usr\bin`,
@@ -67,30 +67,15 @@ one line shows the outer sentinel and never the cause. Read the lines after it.
 
 A `shell: bash` step starts the system git-bash launcher, which prepends its own
 `/clangarm64/bin:/usr/bin` (or `/mingw64/bin:/usr/bin`) to `PATH`, then runs the step. From
-there a `just` recipe with a `#!/usr/bin/env bash` shebang goes: aqua proxy, aqua, `just`
-(native), `cygpath` (to translate `/usr/bin/env`), `env` (an MSYS exec stub that waits for
-its child), `usr\bin\bash.exe` (the recipe body). Three things follow.
+there a `just` recipe with a `#!/usr/bin/env bash` shebang goes: hermetic's launcher (on
+Windows every name of a tool is the launcher, which starts the tool: one more process at
+each call), `just` (native), `cygpath` (to translate `/usr/bin/env`), `env` (an MSYS exec
+stub that waits for its child), `usr\bin\bash.exe` (the recipe body). One thing follows.
 
 - **`Git\bin` is not a way to the launcher.** `Git\bin` is `/bin` to MSYS and `/bin` is
   `/usr/bin`, so with `Git\bin` first on the Windows `PATH`, `env` resolves `bash` to the
   system `usr\bin\bash.exe`, never to the `bin\bash.exe` launcher. The launcher runs only
   when a native parent (cmd, PowerShell, the runner) resolves `bash` itself.
-- **The aqua bin must precede every Git directory** for a pinned tool to shadow the system
-  one, `Git\bin` included. Inside a `shell: bash` step the launcher has already put the
-  system `/usr/bin` ahead of everything the step inherited; the pins win inside recipes
-  because the root `.justfile` prepends the aqua directory when it builds the recipe `PATH`,
-  and a step that calls a pinned tool directly, outside `just`, prepends it itself. A `PATH`
-  where the system `Git\cmd` is absent but an aqua `git` link is present runs the system
-  bash with a pinned git: a mixed state, avoid it.
-- **The shell is never pinned through aqua.** An aqua link named `bash` or `sh` becomes the
-  shell of every `shell: bash` step, because the runner resolves `bash` through the same
-  `PATH`, and the proxy cannot serve as one (next section). Git for Windows' own bash is the
-  shell on windows; the pins are the tools it calls.
-
-On windows the hermetic `PATH` is the one sanctioned exception to full hermeticity: the pins
-are prepended to the ambient `PATH` rather than replacing it, because there is no knowable
-list of base-system directories to keep. The pins still shadow everything; the POSIX legs
-keep full hermeticity enforced.
 
 ## Names: `PATHEXT`, case and slashes
 
@@ -101,32 +86,17 @@ joined with a backslash, so a step's shell is spelled
 `C:/Users/…/hermetic/bin\bash.EXE`: both separators in one string, and an extension in
 a case nobody wrote. Windows accepts it; a program that treats that string as text does not.
 
-Two of our tools did. aqua's proxy strips `.exe` from `argv[0]` case-sensitively, so it
-asked aqua for `bash.EXE`; aqua matched nothing, fell back to a `PATH` search, and skipped
-its own bin directory only when the `PATH` element equalled `filepath.Join(root, "bin")` as
-a string, backslashes against the forward slashes it was written with. The first `bash.EXE`
-it found was the proxy itself. Proxy ran aqua ran proxy until Windows refused to create
-another process; the innermost proxy exited `-1` without a message, and every aqua above it
-logged the same line once on the way up:
+A program that strips `.exe` from `argv[0]` case-sensitively takes `bash.EXE` for a name
+it does not know, and one that skips its own directory in a `PATH` search by comparing the
+element to `filepath.Join(root, "bin")` as a string, backslashes against the forward slashes
+it was written with, finds itself there and runs itself until Windows refuses to create
+another process. The rule that comes out of it:
 
-```
-ERR aqua failed … exe_name=bash.EXE error="exit status 0xffffffff"
-```
-
-Hundreds of identical lines after a long silence, then `Process completed with exit code
--1`: that is the shape; the depth is the machine's memory, which is why two legs show
-different counts. The record, with the reproduction, is
-https://github.com/farcloser/limen/pull/205. Two rules come out of it:
-
-- **An aqua link is invoked only by a name that matches its registry entry.** Lowercase,
-  with or without `.exe`. Nothing the runner itself resolves (`shell:` programs) may be an
-  aqua link on windows, and a stale `bash.exe` or `sh.exe` left in an aqua bin by an earlier
-  configuration brings the trigger back on a reused machine.
 - **Paths are compared cleaned, never as strings; extensions are matched without case.** In
   our own Go: `filepath.Clean` on both sides (or `filepath.Abs`) before `==`, and
   `strings.EqualFold` for a suffix check, never `strings.CutSuffix(name, ".exe")`. Where an
   upstream tool gets this wrong, the workaround is to feed it one spelling, never to depend
-  on which it prefers. The two aqua bugs are in [known upstream bugs](./upstream.md).
+  on which it prefers.
 
 What a program sees as `argv[0]` depends on its parent. The runner and .NET's
 `ProcessStartInfo` put the file name on the command line verbatim; PowerShell's
@@ -154,12 +124,12 @@ Git for Windows' arm64 build pairs a native arm64 `git.exe` with an **x86-64** M
 userland, run under Windows' x64 emulation: `bash`, `env`, `cygpath`, the coreutils and
 `msys-2.0.dll` are all x86-64 there, and `uname -m` inside git-bash says `x86_64` on an
 arm64 machine (https://www.msys2.org/docs/arm64/; the native port is
-https://github.com/msys2/msys2-runtime/pull/356). What aqua installs for `windows/arm64`,
-where a package ships an arm64 asset, and `just` and `go`, are native. So on that leg every
-recipe body runs emulated and every tool it calls runs native, with the emulation boundary
-crossed on each fork and exec: bash dies under emulation (below), such a death reads
-strangely in a log (below), and an emulated fork is several times slower than a native one,
-which is one reason the arm64 leg is the slow one.
+https://github.com/msys2/msys2-runtime/pull/356). What the manifest pins for
+`windows/arm64`, where a tool ships an arm64 file, `just` and `go` among them, is native. So
+on that leg every recipe body runs emulated and every tool it calls runs native, with the
+emulation boundary crossed on each fork and exec: bash dies under emulation (below), such a
+death reads strangely in a log (below), and an emulated fork is several times slower than a
+native one, which is one reason the arm64 leg is the slow one.
 
 `%PROCESSOR_ARCHITECTURE%` lies under emulation (an x64 process on an arm64 machine reads
 `AMD64`); the machine's own value is the `PROCESSOR_ARCHITECTURE` under
@@ -243,19 +213,20 @@ violation; the number alone cannot tell which.
 hex, `exit status 0xffffffff`; the runner prints the same code as `-1`; and on Windows Go's
 `ProcessState.ExitCode()` returns `int(uint32)`, so a `-1` exit arrives as `4294967295`: a
 check for `== -1` meaning "the process never started" is dead code there. A program that
-exits with that number without printing the error, as aqua's proxy does, leaves a log with
-no innermost cause.
+exits with that number without printing the error leaves a log with no innermost cause.
 
 ## Caches on the Windows runners
 
-On a Windows runner, restoring the Go build and module caches, aqua's packages and the
-linter cache as files means writing over 100,000 small files, most of a leg's time (170 to
-350 s on windows-11-arm). The canonical CI workflow keeps them in one NTFS disk image,
+On a Windows runner, restoring the Go build and module caches and the linter cache as files
+means writing over 100,000 small files, most of a leg's time (170 to 350 s on
+windows-11-arm). The canonical CI workflow keeps them in one NTFS disk image,
 cached as a single file and attached at `C:\vcache` (`.github/actions/windows-cache-image`):
 download, decompression and attach take under a minute. A miss creates an empty image, and
 the run fills it; on `main` it saves it, under the [cache budget](./github.md#cache-budget)
 like every other cache: the key carries the UTC day, so `main` refreshes the image at most
 once a day, and a restore falls back to the newest image of the same pins, then to any.
+The tools hermetic unpacked are not in the image: they are restored as files there as on
+every system, and what that costs on a Windows runner is not measured.
 
 The image is excluded from Defender's real-time scan for the job: without the exclusion every
 file in it is scanned on first read, and lint gives back what the restore saved. The exclusion
@@ -265,8 +236,8 @@ each in one workflow run: 442 s with the file caches, 359 s with the image, 275 
 and the exclusion.
 
 Tried and dropped, each slower or within the noise: Windows' own `tar` for the restore
-(native, but fed by an emulated `zstd`), no Go cache, no aqua cache, caching only the module
-zips, a Dev Drive (ReFS) at the cache paths.
+(native, but fed by an emulated `zstd`), no Go cache, caching only the module zips, a Dev
+Drive (ReFS) at the cache paths.
 
 ## Line endings and sessions
 

@@ -65,7 +65,7 @@ func releaseRepo(t *testing.T, tag string) string {
 func toolEnv(t *testing.T) []string {
 	t.Helper()
 
-	config, err := filepath.Abs(filepath.Join(".hermetic", "hermetic.yaml"))
+	project, err := filepath.Abs(".")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +74,7 @@ func toolEnv(t *testing.T) []string {
 		"GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_CONFIG_NOSYSTEM=1",
 		"GIT_AUTHOR_NAME=limen", "GIT_AUTHOR_EMAIL=limen@invalid",
 		"GIT_COMMITTER_NAME=limen", "GIT_COMMITTER_EMAIL=limen@invalid",
-		"HERMETIC_CONFIG=" + config,
+		"HERMETIC_PROJECT=" + project,
 	}
 }
 

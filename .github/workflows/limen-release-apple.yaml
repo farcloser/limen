@@ -151,7 +151,7 @@ jobs:
       - name: Build, sign, notarize and package
         env:
           TAG: ${{ github.ref_name }}
-        run: just package "${TAG#v}"
+        run: hermetic exec -- just package "${TAG#v}"
 
       # The job's keychain, the profile and the API key go, success or not,
       # before the one action that runs after signing.
@@ -211,7 +211,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           # shellcheck disable=SC1010 # `do` is just's shared-task namespace, not the shell keyword.
-          just do release --ci
+          hermetic exec -- just do release --ci
 
       # Build provenance for what goreleaser published: every asset `sign`
       # made and checksums.txt, so nothing fetched goes unattested. The signer
