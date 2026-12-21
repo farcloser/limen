@@ -1,4 +1,6 @@
-go.farcloser.world/filesystem v0.0.0-20261220230953-7265736af836 h1:AE1f0FHAGAOgmqDYK7R0gj5CWdz8grMKRyl7ZV0+wHU=
-go.farcloser.world/filesystem v0.0.0-20261220230953-7265736af836/go.mod h1:Vp0aB3SmkdVXyOQlYTw4wL7lPsYlUdpjm3peXaYUPD8=
+go.farcloser.world/filesystem v0.0.0-20261221025635-c320308c7e17 h1:iF+8VM4c8OZjWr1fE9Yi1aNb3GgmaLbboYHS3gi+U3Q=
+go.farcloser.world/filesystem v0.0.0-20261221025635-c320308c7e17/go.mod h1:Vp0aB3SmkdVXyOQlYTw4wL7lPsYlUdpjm3peXaYUPD8=
 go.farcloser.world/xos v1.0.0-rc.1.0.20261218041943-1ef59e0080c0 h1:DL5YPHoAlX47iRn38E7ZqdP1nt33jXLuaVlvaEqJAQE=
 go.farcloser.world/xos v1.0.0-rc.1.0.20261218041943-1ef59e0080c0/go.mod h1:CH9tTFShDzeq7K91bYqsfW48+ntwInBbFcEJuBPWyBI=
+golang.org/x/sys v0.51.0 h1:GiQbI5SIsPK6ijvHbEJTccHfVpu1NeUOzk2I0ojkU/s=
+golang.org/x/sys v0.51.0/go.mod h1:hNLxWAXmnKAxqDtdwIYC4bM9oQPEecfsnNMuSxOs3og=
