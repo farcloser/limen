@@ -170,23 +170,26 @@ func copyFile(t *testing.T, from, to string) {
 	}
 }
 
-// fakeTools puts a go and a hermetic that reach nothing first on PATH, as
-// fix resolves both there: the go records its arguments, one call a line,
-// in the file whose path is returned with the environment.
+// fakeTools puts a hermetic that reaches nothing first on PATH, as fix
+// resolves it there: asked for the project's go (`exec -- go …`), it records
+// go's arguments, one call a line, in the file whose path is returned with
+// the environment.
 func fakeTools(t *testing.T) (env []string, asked string) {
 	t.Helper()
 
 	dir := t.TempDir()
 	asked = filepath.Join(dir, "go.asked")
 
-	for name, script := range map[string]string{
-		"go":       "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$GO_ASKED\"\n",
-		"hermetic": "#!/bin/sh\n",
-	} {
-		// 0o700: a stub is run.
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(script), 0o700); err != nil {
-			t.Fatal(err)
-		}
+	const script = `#!/bin/sh
+if [ "$1 $2 $3" = "exec -- go" ]; then
+    shift 3
+    printf '%s\n' "$*" >> "$GO_ASKED"
+fi
+`
+
+	// 0o700: a stub is run.
+	if err := os.WriteFile(filepath.Join(dir, "hermetic"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
 	}
 
 	return []string{

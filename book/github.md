@@ -148,14 +148,15 @@ declaring only where the code is on that list.
 - **One dependency bot.** Dependabot *alerts* stay on, as the vulnerability signal Renovate
   consumes; Dependabot *security updates*, the toggle that has Dependabot open PRs, is
   **off**. Two bots do not coordinate (one advisory, two PRs), and Dependabot ignores every
-  convention the repository sets: no release cooldown, no aqua preset, its own branch and
-  commit shape. The shared Renovate preset enables `vulnerabilityAlerts` explicitly, which
-  makes Renovate's fix PRs reach `// indirect` Go modules too, so nothing Dependabot would
-  have caught goes unraised. The preset also runs lock file maintenance weekly, one pull
-  request per repository regenerating every lock Renovate supports (`Cargo.lock`), so a
-  transitive crate does not wait for a direct bump; Go has no such lock in Renovate, so an
-  indirect Go requirement moves with the direct bump that re-resolves it and with the alerts.
-  A repository that wants Dependabot's PRs anyway declares `dependabot-security-updates`.
+  convention the repository sets: no release cooldown, no reading of the tools' manifests,
+  its own branch and commit shape. The shared Renovate preset enables `vulnerabilityAlerts`
+  explicitly, which makes Renovate's fix PRs reach `// indirect` Go modules too, so nothing
+  Dependabot would have caught goes unraised. The preset also runs lock file maintenance
+  weekly, one pull request per repository regenerating every lock Renovate supports
+  (`Cargo.lock`), so a transitive crate does not wait for a direct bump; Go has no such lock
+  in Renovate, so an indirect Go requirement moves with the direct bump that re-resolves it
+  and with the alerts. A repository that wants Dependabot's PRs anyway declares
+  `dependabot-security-updates`.
 - **Renovate is processing the repository**, not merely installed on the organization. Every
   configuration check can be green while Renovate skips a repository: it skips forks by
   default under an all-repositories installation, decided from `renovate.json` before any
@@ -176,7 +177,7 @@ declaring only where the code is on that list.
   Actions switched off at the repository fails the same check: the required checks can then
   never run, and a pull request waits on an empty check suite with nothing naming the cause
   (forkcloser/go-xz, two hours of it). This mirrors the canonical workflows' own construction:
-  one SHA-pinned first-party action, everything else through aqua and `just`.
+  one SHA-pinned first-party action, everything else through hermetic and `just`.
 - **A secret stays behind an environment.** A repository or organisation secret is one every account
   with write access reads (why: the tree's [`secrets`
   rule](./mandatory-files.md#the-secrets-rule--a-secret-stays-behind-an-environment), which holds
@@ -362,70 +363,84 @@ The decided merge model, enforced by the repository settings and the `limen:main
   lands. Safe everywhere: the recipe says "no go.mod" and passes where there is no Go module.
 
   <a id="tools"></a>
-  **Tools.** A `tools` job, one linux leg, runs a real `hermetic install` where every other job
-  only links. Links verify nothing, so without it an asset missing from a release, or failing
-  its checksum, merges green and fails months later at first use. The job caches hermetic's
-  package store keyed on the exact pins, so an unchanged pin set costs seconds and a changed
-  one is always a real install; it feeds `gate`. (The Go-built tools are `.limen/tools/go.mod`
-  directives; the verify legs build them.)
+  **Tools.** No job installs every tool to prove the pins. A lock records each platform's
+  file by digest when hermetic writes it, every platform resolved and held to the evidence
+  the manifest names, so a file missing from a release, or failing its evidence, never
+  reaches a lock; a job then fetches the tools it runs, each held to that lock at its first
+  call. What a source serves today is checked against the lock by the `lint` lane's `tools`
+  recipe (`hermetic verify`), which writes nothing. (The Go-built tools are
+  `.limen/tools/go.mod` directives; the verify legs build them.)
 
-  **Caches on the verify legs.** Each leg restores the same package store, per architecture
-  since it holds native binaries, and the Go build, module and linter caches keyed on the
-  pinned go's version and every `go.sum`; the per-platform analysis legs otherwise compile
-  the whole module graph five times, cold, on every run. Fallback keys are always taken: the
-  build cache is content-addressed, the module cache checksum-verified, and a pin a bump
-  moved still downloads and verifies at first use, so a stale restore only costs what it
-  cannot reuse.
+  **Caches on the verify legs.** Each leg restores the tools as hermetic downloaded them,
+  per architecture since they are native binaries, and the Go build, module and linter
+  caches keyed on the pinned go's version and every `go.sum`; the per-platform analysis legs
+  otherwise compile the whole module graph five times, cold, on every run. Fallback keys are
+  taken: the build cache is content-addressed, the module cache checksum-verified,
+  and a restored tool's file is hashed against the lock before it is unpacked, while one a
+  bump moved is fetched and held to it, so a stale restore only costs what it cannot reuse.
+  The one restore that takes none is the tools' on the default branch, the run that saves
+  them: it fetches the lock's files from their sources, so an entry never carries the
+  generations before it.
 
   <a id="cache-budget"></a>
   **The cache budget.** GitHub keeps 10 GB of Actions caches per repository and evicts the
   least recently used beyond it, the current entries included, so a repository over budget
-  runs cold at random: a Windows leg measured at 8 minutes took 22 twice in one night because
-  its image had been evicted. Two things spend the budget for nothing. A cache a pull request
-  run saves is scoped to that pull request's merge ref and restorable by nothing else, not
-  the base branch, not another pull request; measured, those were half of several
-  repositories' budget. And every pin or `go.sum` change starts a new generation of every
-  key while the old one lingers until eviction; two generations of the Windows images and
-  the Go caches are over budget on their own. So the canonical lanes restore everywhere and
-  save on `main` only, on a miss (`actions/cache/restore` and `actions/cache/save`, never the
-  combined action, whose post step saves wherever it ran). One content-pinned composite
-  action, `.github/actions/cache`, keeps a job's caches in three calls: `attach` before
-  setup-hermetic (on Windows the caches live in one disk image that holds hermetic's root, so
-  it is attached first), `restore` right after setup-hermetic, before the job runs a tool (on
-  Linux and macOS, hermetic's store first, then the Go caches as files: resolving their paths
-  runs `go`, which the store holds) and `save` at the end. A workflow names no platform and no cache
-  mechanism; what differs between jobs is an input (`go`, `linter-cache`, `aqua-fallback`),
-  not a copy of the steps that drifts apart unseen, which is how the verify and security
-  lanes came to share a Go key over different paths; the Go cache with the linter's is now
-  `go-lint-`, the one without it `go-`. A repository that pins a Rust toolchain
-  (`rust-toolchain.toml`) gets a `rust-` cache too, with no input: what the Rust lanes install
-  under `.build/` (rustup with the toolchain, cargo's caches, zig's), keyed on the toolchain
-  file and every `Cargo.lock`; on Windows those directories are junctions into the image, as
-  the linter's cache is. Each mode is called once per job: attach and restore
-  leave what save needs in the job's environment, and a second call fails. A key is never overwritten, so the
-  caches that accumulate (Go's build cache, the fuzz corpus, the Windows image that holds the
-  Go caches) carry the UTC day in their key: without it `main` would keep the first build of a
-  `go.sum` forever and the corpus would never grow, with it `main`'s first run of a day
-  refreshes them. A content-pinned `caches.yaml` keeps one generation per key on the
-  default branch, which it reads from the repository, never assumes by name: after each `ci`
-  run there, and once a day, every entry under a canonical prefix that is not
-  the newest of its family is deleted, through GitHub's own token with `actions: write` on
-  that one job. A family is the key without its day, content hash and Go version, plus the
-  entry's version, which GitHub derives from the cached paths: two entries under one key over
-  different paths are two families, never each other's older generation (the verify and
-  security Go caches were exactly that until `go-lint-` split them, and a family on the key
-  alone had each delete the other in turn). A project's own caches are pruned the same way
-  when their key starts with `project-` and ends as the canonical ones do, in the content
-  hash, the day, or both: `project-downloads-<os>-<arch>-<hash>` keeps its newest entry and
-  loses the one a changed pin superseded. Under any other name an entry is left alone, and
-  lingers until GitHub evicts something. A pull request restores `main`'s caches through the
-  fallback keys and pays for what its change touched, which is what a pull request should
-  pay for.
+  runs cold at random: a Windows leg measured at 8 minutes took 22 twice in one night
+  because its image had been evicted. Two things spend the budget for nothing. A cache a
+  pull request run saves is scoped to that pull request's merge ref and restorable by
+  nothing else, not the base branch, not another pull request; measured, those were half of
+  several repositories' budget. And every pin or `go.sum` change starts a new generation of
+  every key while the old one lingers until eviction; two generations of the Windows images
+  and the Go caches are over budget on their own. So the canonical lanes restore everywhere
+  and save on `main` only, on a miss (`actions/cache/restore` and `actions/cache/save`,
+  never the combined action, whose post step saves wherever it ran). One content-pinned
+  composite action, `.github/actions/cache`, keeps a job's caches in three calls: `attach`
+  before setup-hermetic (on Windows the Go caches live in one disk image whose paths the
+  steps after it read, so it is attached first), `restore` right after setup-hermetic,
+  before the job runs a tool (the tools first, on every system, then on
+  Linux and macOS the Go caches as files: resolving their paths runs `go`, which the tools'
+  cache holds) and `save` at the end. Of hermetic's root the tools' cache holds the files it
+  downloaded alone (`store/blobs`), keyed by the two lock files: each is one plain file
+  named by its digest, which hermetic hashes against the lock before it unpacks it, so the
+  cache decides nothing, and nothing else of the root is ever restored. Never the unpacked
+  trees: a tree holds links, the tar `actions/cache` runs on Windows is Git's, an MSYS2
+  program whose default [writes a copy of the target](https://www.msys2.org/docs/symlinks/)
+  where a link is asked for, and hermetic refuses a tree that is not what its listing
+  says; the Windows jobs failed at their first tool once the cache existed. The tools are
+  saved by `restore` itself, on a miss, right after `hermetic install`: at the job's end
+  the store also holds every other platform's files, which the `tools` lint lane fetched,
+  several times what the host runs. A workflow names no platform and no cache mechanism; what differs between jobs
+  is an input (`go`, `linter-cache`), not a copy of the steps that drifts apart unseen,
+  which is how the verify and security lanes came to share a Go key over different paths;
+  the Go cache with the linter's is now `go-lint-`, the one without it `go-`. A repository
+  that pins a Rust toolchain (`rust-toolchain.toml`) gets a `rust-` cache too, with no
+  input: what the Rust lanes install under `.build/` (rustup with the toolchain, cargo's
+  caches, zig's), keyed on the toolchain file and every `Cargo.lock`; on Windows those
+  directories are junctions into the image, as the linter's cache is. Each mode is called
+  once per job: attach and restore leave what save needs in the job's environment, and a
+  second call fails. A key is never overwritten, so the caches that accumulate (Go's build
+  cache, the fuzz corpus, the Windows image that holds the Go caches) carry the UTC day in
+  their key: without it `main` would keep the first build of a `go.sum` forever and the
+  corpus would never grow, with it `main`'s first run of a day refreshes them. A
+  content-pinned `caches.yaml` keeps one generation per key on the default branch, which it
+  reads from the repository, never assumes by name: after each `ci` run there, and once a
+  day, every entry under a canonical prefix that is not the newest of its family is deleted,
+  through GitHub's own token with `actions: write` on that one job. A family is the key
+  without its day, content hash and Go version, plus the entry's version, which GitHub
+  derives from the cached paths: two entries under one key over different paths are two
+  families, never each other's older generation (the verify and security Go caches were
+  exactly that until `go-lint-` split them, and a family on the key alone had each delete
+  the other in turn). A project's own caches are pruned the same way when their key starts
+  with `project-` and ends as the canonical ones do, in the content hash, the day, or both:
+  `project-downloads-<os>-<arch>-<hash>` keeps its newest entry and loses the one a changed
+  pin superseded. Under any other name an entry is left alone, and lingers until GitHub
+  evicts something. A pull request restores `main`'s caches through the fallback keys and
+  pays for what its change touched, which is what a pull request should pay for.
 
   The Go cache is the one that matters. Measured on primordium's verify job at one commit,
-  three runs each: 545 s on Linux with no cache, 536 s with aqua's store alone, 253 s with
-  the Go caches alone and 194 s with both (608, 635, 393 and 444 s on macOS, where the runs
-  are noisier). Restoring the Go caches costs 13 to 23 s on Linux and 28 to 53 s on macOS.
+  three runs each: 545 s on Linux with no cache and 253 s with the Go caches alone (608 and
+  393 s on macOS, where the runs are noisier). Restoring the Go caches costs 13 to 23 s on
+  Linux and 28 to 53 s on macOS.
 
 - **A repository with `Fuzz*` targets runs them in CI.** `ci.yaml` is the project's own, so
   the fuzz job is adopted by hand from the canonical workflow: a repository with `Fuzz*`
@@ -441,7 +456,7 @@ The decided merge model, enforced by the repository settings and the `limen:main
   commit in its range not signed by a key listed for its committer. Not a security boundary
   (a pull request can edit the file) but a forcing function: an author lists themselves in
   their first pull request. Merges author nothing and are skipped, as are GitHub Apps'
-  commits (Renovate, the checksum workflow), which GitHub signs. A commit made in the web
+  commits (Renovate, the relock workflow), which GitHub signs. A commit made in the web
   UI is signed by GitHub too, and fails: editing in a browser is not a way to contribute.
 - **Squash commits default to the pull request title and body**, merged branches are
   deleted automatically, auto-merge is allowed (the project manager arms it at the reviewed
@@ -459,7 +474,7 @@ Requiring signatures has two sharp edges:
   while signatures are required, and squash is refused to everyone but the author. One
   unsigned commit — a workflow's plain `git commit` fix-up on a bot branch — leaves a pull
   request with no merge path at all. Renovate's commits are safe (GitHub's API signs), and
-  the canonical `update-aqua-checksum` workflow commits through the GraphQL
+  the canonical `relock` workflow commits through the GraphQL
   `createCommitOnBranch` mutation for exactly this reason: GitHub signs the mutation's
   commits, where a token-authenticated `git push` signs nothing.
 
@@ -672,12 +687,12 @@ two repositories created in one day.
    bootstrap is run by the current limen release**, checked first with `limen version`:
    outside a repository `limen` is the machine's toolset, as old as its last
    `limen-install` ([project tooling](./tooling.md)), and what a bootstrap seeds once is the
-   bootstrapping release's own, the Go toolchain pin and the registry ref among it. Moving
-   the tree to a newer release afterwards (`just do tools set farcloser/limen <version>`,
+   bootstrapping release's own, the Go toolchain pin among it. Moving
+   the tree to a newer release afterwards (`just do tools set limen <version>`,
    then the pinned `just do fix limen`) brings the limen pin and the content-pinned files
    forward and leaves those seeds where the older release put them: a repository
    bootstrapped by an old limen starts on that limen's Go, security advisories included.
-   The shim resolves `limen` from the working directory, so standing in a repository that
+   A name resolves by the directory it is typed in, so standing in a repository that
    pins the current release runs it without touching the machine; reinstalling the toolset
    is the other way. `limen bootstrap` does not seed `.lint-signers`, since the keys
    are the human's to publish; the bot copies it from a sibling repository, where the same

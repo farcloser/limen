@@ -29,20 +29,21 @@ that *can* be verified gets a `limen` check and becomes policy.
 
 ## Requirements
 
-`limen` and its shared `just` recipes shell out to a small set of external binaries that are
-**not** among the pins — they must already be on the system:
+`limen` and its shared `just` recipes run a small set of programs that are **not** among the
+pins — they must already be on the system:
 
 | Binary | Used for |
 |--------|----------|
+| **hermetic** | [forkcloser/hermetic](https://github.com/forkcloser/hermetic): resolves the pinned tools, holds each to its lock, and runs them sealed; `limen fix` runs `hermetic lock` when a repository has no lock yet, and bootstrap then `hermetic install`. hermetic **cannot install itself** — [`limen-install`](https://github.com/farcloser/limen-install) sets it up once per machine (see [`book/tooling.md`](./book/tooling.md)). |
 | **git** | `git init` on bootstrap, and the `git ls-files` / `git diff` / `info` recipes. |
-| **hermetic** | the toolset's own aqua ([forkcloser/hermetic](https://github.com/forkcloser/hermetic)): installs the pinned toolchain; bootstrap runs `hermetic policy allow` + `hermetic install -l`. hermetic **cannot install itself** — [`limen-install`](https://github.com/farcloser/limen-install) sets it up once per machine, in the root whose `bin` the hermetic `PATH` expects (see [`book/tooling.md`](./book/tooling.md)). |
-| **bash** (≥ 3.2) + **env** | every multi-line recipe runs under `#!/usr/bin/env bash`. |
-| POSIX userland: **grep, sed, awk, head, tr, mv, mktemp, xargs** | used by the shared `tools` / `lint` / `fix` recipes. Present by default on any Unix; the hermetic PATH keeps `/usr/bin:/bin:/usr/sbin:/sbin` so they resolve. |
+| **bash** (≥ 3.2), **sh**, **awk**, **sed**, **grep**, **find**, **diff**, **cmp**, **getconf**, **ssh-keygen**, and on macOS what signs | the programs of the host the recipes run by name, each named with the one file it is, per operating system, under `[system.<os>]` in [`.limen/hermetic.toml`](./.limen/hermetic.toml). Nothing else of the system is on a recipe's `PATH`. |
 
 Everything else the recipes use — `go`, `just`, and the whole lint/test/release toolbelt
 (`shellcheck`, `golangci-lint`, `yamlfmt`, `lychee`, `jq`, `gotestsum`, `goreleaser`,
 `cosign`, and `limen` itself) — is pinned and installed **by hermetic**, so it is not a manual
-prerequisite; [`.hermetic/hermetic.yaml`](./.hermetic/hermetic.yaml) is the authoritative list. Every Go-built tool
+prerequisite; [`.hermetic/hermetic.toml`](./.hermetic/hermetic.toml) and the baseline it
+includes, [`.limen/hermetic.toml`](./.limen/hermetic.toml), are the authoritative list. Every
+Go-built tool
 (`git-validation`, `godolint`, `dot`, and the source analyzers `deadcode`, `govulncheck`,
 `go-licenses`) is a `tool` directive in [`.limen/tools/go.mod`](./.limen/tools/go.mod), built by the pinned
 `go` itself (see [`book/tooling.md`](./book/tooling.md#go-built-tools-are-gomod-tools)).
@@ -71,11 +72,11 @@ limen github fix              # repair the fixable settings, plan-then-apply
 ```
 
 `check` reports; `fix` repairs what it safely can and flags the rest as advisories — for the
-aqua rule that includes regenerating `.hermetic/aqua-checksums.json` with hermetic itself
-(`hermetic policy allow` + `hermetic update-checksum --prune`) whenever it changed the
-manifest or the file is missing. `bootstrap` is `fix` on an empty directory, and finishes by
-installing the pinned tooling (`hermetic policy allow` + `hermetic update-checksum --prune` +
-`hermetic install -l`).
+tools rule that includes seeding `.hermetic/hermetic.toml` when there is none and having
+hermetic write its lock (`hermetic lock`) when that is missing; a manifest or a lock that
+exists is the project's, and never rewritten. `bootstrap` is `fix` on an empty directory, and
+finishes by fetching the pinned tooling (`hermetic install`); `hermetic allow`, once in the
+clone, is then what lets its tools be typed by name.
 Add `-json` to any of them. `bootstrap` writes a `Closed-source`
 `LICENSE` by default (`-license <id>`, `-holder <name>`), and the repository's
 `.repository.yaml` from `-description`, which it requires, `-homepage` and `-topics a,b`.
@@ -103,7 +104,8 @@ Early. We are bootstrapping from the ground floor:
 - [x] **Per-language rules** — conditional checks that fire only when a language is present:
       shell → `.limen/.shellcheckrc`, and YAML → `.limen/.yamlfmt`. See [linting](./book/linting.md).
 - [x] **Project tooling** — every repo pins its build/CI tooling through hermetic: a committed
-      `.hermetic/hermetic.yaml` with checksum enforcement on, plus a committed `.hermetic/aqua-checksums.json`. See
+      `.hermetic/hermetic.toml` that includes limen's baseline, plus the committed
+      `.hermetic/hermetic.lock` hermetic resolved it to. See
       [`book/tooling.md`](./book/tooling.md) and [`cmd/limen/`](./cmd/limen).
 - [x] **GitHub settings** — repository configuration audited and repaired like any other
       rule: merge doctrine, rulesets, Actions hardening, security features. See

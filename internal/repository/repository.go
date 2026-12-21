@@ -3,8 +3,8 @@
 // file so that the pull request that makes one of them false changes it in
 // the same diff. GitHub holds a copy; the file is the truth.
 //
-// The file is YAML, and held to one shape, parsed by hand like pins.yaml so
-// limen keeps zero external dependencies:
+// The file is YAML, and held to one shape, parsed by hand so limen keeps zero
+// external dependencies:
 //
 //	description: "What it is, in one line: any character but a control one"
 //	homepage: "https://example.org/"

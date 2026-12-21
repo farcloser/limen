@@ -53,7 +53,7 @@ builds:
     # local dry run, which leaves the copies in place, embeds them unread.
     ldflags:
       - -s -w -X main.version={{ .Version }} -X github.com/farcloser/limen/internal/toolpins.stamp=release
-    # Exactly the platforms .hermetic/hermetic.yaml lists under checksum.supported_envs.
+    # Exactly the `platforms` of .hermetic/hermetic.toml.
     targets:
       - darwin_arm64
       - linux_amd64
@@ -67,7 +67,7 @@ builds:
   # (book/linting-go.md, "one baseline, per-project carve-outs"): a module
   # of its own under cmd/ — its YAML parser must not enter limen's go.mod —
   # built here so it ships in the same archive, verified by the same
-  # checksum and signature, and pinned by the same aqua entry as limen; the
+  # checksum and signature, and pinned by the same manifest entry as limen; the
   # baseline it reads, .limen/lint-go.yaml, moves with limen's releases like
   # every canonical file. Same flags as limen's build, minus the version stamp
   # it has no use for.
@@ -98,7 +98,7 @@ archives:
   - formats: ["tar.gz"]
 
 checksum:
-  # The single checksums file aqua verifies release assets against.
+  # The single checksums file release assets are verified against.
   name_template: checksums.txt
 
 # One SBOM per archive (SPDX JSON, syft from the toolset, goreleaser's
@@ -108,19 +108,15 @@ checksum:
 # every module the release was built from (book/releasing.md, "The signing and
 # provenance policy").
 # goreleaser runs the SBOM command with a stripped environment (HOME, PATH,
-# TMPDIR and their kin, nothing else), so hermetic's two variables are handed
-# back explicitly: without them the syft link resolves against the default
-# root, not the one setup-hermetic or a laptop exported. Empty is unset for
-# hermetic, so a machine on the default root is unaffected. Setting env
-# replaces goreleaser's default list, hence the cataloger flag it carries;
-# the update check is off, a pinned tool asks nobody for a newer one.
+# TMPDIR and their kin, nothing else): PATH is the sealed one the release
+# recipe runs in, where syft is the pinned one, and that is all it needs.
+# Setting env replaces goreleaser's default list, hence the cataloger flag it
+# carries; the update check is off, a pinned tool asks nobody for a newer one.
 sboms:
   - artifacts: archive
     env:
       - SYFT_FILE_METADATA_CATALOGER_ENABLED=true
       - SYFT_CHECK_FOR_APP_UPDATE=false
-      - HERMETIC_ROOT_DIR={{ envOrDefault "HERMETIC_ROOT_DIR" "" }}
-      - HERMETIC_CONFIG={{ envOrDefault "HERMETIC_CONFIG" "" }}
 
 # cosign (v3, Sigstore bundle format) over the checksums file — signing that
 # one file transitively covers every artifact it lists. Keyless, in CI only

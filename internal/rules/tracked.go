@@ -20,7 +20,7 @@ const (
 //nolint:gochecknoglobals // immutable table.
 var canonicalRoots = []string{
 	".limen", ".hermetic", ".github", "AGENTS.md", "CLAUDE.md", ".editorconfig", ".gitattributes",
-	".justfile", ".lint-go.yaml", ".release-go.yaml", "renovate.json", "pins.yaml", ".repository.yaml",
+	".justfile", ".lint-go.yaml", ".release-go.yaml", "renovate.json", ".repository.yaml",
 }
 
 // ignoredCanonical lists the files under the canonical roots that git ignores

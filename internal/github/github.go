@@ -257,9 +257,8 @@ func (c client) refusal(err error) error {
 	)
 }
 
-// condenseStderr reduces gh's stderr to a single readable line: aqua's
-// lazy-install log lines (the shim may be downloading gh itself) are dropped,
-// the rest is joined, and the result is capped.
+// condenseStderr reduces gh's stderr to a single readable line: its lines
+// joined, and the result capped.
 func condenseStderr(raw string) string {
 	const maxErrLen = 200
 
@@ -267,7 +266,7 @@ func condenseStderr(raw string) string {
 
 	for line := range strings.SplitSeq(raw, "\n") {
 		line = strings.TrimSpace(line)
-		if line == "" || strings.Contains(line, "program=aqua") || strings.Contains(line, `"level":"WARN"`) {
+		if line == "" {
 			continue
 		}
 
