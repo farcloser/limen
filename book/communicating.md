@@ -82,8 +82,8 @@ and what goes where.
 - **A message goes to the one session with a stake in it.** A finding on a pull request goes
   to the session that owns it, and nowhere else; a defect in another repository goes to its
   owner. A broadcast is the human's, and rare. Waiting on a merge is not a reason to message
-  anyone: the pull request is bound in the session's own PR pane, which says when it lands,
-  and other work goes on meanwhile. Every message a session reads costs it a turn; a day of liberal
+  anyone: the project manager, the one session that watches GitHub, says when it lands, and
+  other work goes on meanwhile. Every message a session reads costs it a turn; a day of liberal
   messaging burned a visible share of the team's budget on relays nobody acted on.
 
 These rules ship in two forms: compressed into the content-pinned `AGENTS.md` every
