@@ -67,7 +67,9 @@ module, without which NilAway walks the whole dependency graph. It has no per-li
 suppression, which is why the overlay carries two exclude lists and a `blocking` switch: the
 baseline says blocking, and a project with a backlog declares `nilaway.blocking: false` while
 it works the findings off, the findings printing all the while. `limen-lint-go mode nilaway`
-is how the lane learns which.
+is how the lane learns which. The switch excuses findings and nothing else: a run that
+reaches no verdict (a package that does not compile, a process that dies) fails the lane in
+either mode, named by its module, its platform and its status.
 
 **Stale revive directives are reported.** nolintlint reads golangci's `//nolint` syntax, not
 revive's, so a `//revive:disable-next-line:<rule>` naming a rule the baseline has since turned
