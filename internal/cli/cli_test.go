@@ -10,7 +10,6 @@ import (
 	"io"
 	"maps"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -22,6 +21,7 @@ import (
 
 	"github.com/farcloser/limen"
 	"github.com/farcloser/limen/internal/cli"
+	"github.com/farcloser/limen/internal/github/githubtest"
 	"github.com/farcloser/limen/internal/rules"
 )
 
@@ -595,7 +595,7 @@ func TestGithubNeedsGH(t *testing.T) {
 // nothing and says which, and exits non-zero: "nothing to fix" read that
 // failure as compliance.
 func TestGithubFixUnverifiedPlansNothing(t *testing.T) {
-	refusing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	refusing := githubtest.Serve(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		http.Error(w, `{"message":"Resource not accessible by personal access token"}`, http.StatusForbidden)
 	}))
 	t.Cleanup(refusing.Close)
@@ -631,7 +631,7 @@ func TestGithubFixUnverifiedPlansNothing(t *testing.T) {
 func TestPinsCommands(t *testing.T) {
 	const tarball = "release bytes"
 
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	server := githubtest.Serve(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, tarball)
 	}))
 	t.Cleanup(server.Close)

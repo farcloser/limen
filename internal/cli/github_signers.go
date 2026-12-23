@@ -86,7 +86,8 @@ func runGithubSignersRollout(ctx context.Context, args []string, stdout, stderr 
 		return 2
 	}
 
-	if err := github.Preflight(ctx); err != nil {
+	conn, err := github.Connect(ctx)
+	if err != nil {
 		_, _ = fmt.Fprintf(stderr, errFormat, err)
 
 		return 2
@@ -95,7 +96,7 @@ func runGithubSignersRollout(ctx context.Context, args []string, stdout, stderr 
 	repos := []string{*repoFlag}
 
 	if *orgFlag != "" {
-		listed, err := github.OrgRepos(ctx, *orgFlag)
+		listed, err := conn.OrgRepos(ctx, *orgFlag)
 		if err != nil {
 			_, _ = fmt.Fprintf(stderr, errFormat, err)
 
@@ -105,7 +106,7 @@ func runGithubSignersRollout(ctx context.Context, args []string, stdout, stderr 
 		repos = listed
 	}
 
-	steps := retirement.Plan(ctx, repos)
+	steps := retirement.Plan(ctx, conn, repos)
 
 	_, _ = fmt.Fprintf(stdout, "limen github signers rollout: retire %s at %s\n", fingerprint, *validBefore)
 

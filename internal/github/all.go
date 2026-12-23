@@ -10,16 +10,10 @@ import (
 // "owner/name" slugs, sorted. Archived repositories are skipped: their
 // settings are frozen by GitHub, so every fixable check would fail forever
 // with a write the API refuses.
-func OrgRepos(ctx context.Context, org string) ([]string, error) {
-	var repos []orgRepo
-
-	outcome := orgClient(org).getJSONAllPages(ctx, "/repos?per_page=100&type=all", &repos)
-	if outcome.err != nil {
-		return nil, fmt.Errorf("listing the repositories of %s: %w", org, outcome.err)
-	}
-
-	if outcome.notFound {
-		return nil, fmt.Errorf("listing the repositories of %s: %w", org, errEndpointNotFound)
+func (c *Connection) OrgRepos(ctx context.Context, org string) ([]string, error) {
+	repos, err := c.read.OrganizationRepositories(ctx, org)
+	if err != nil {
+		return nil, fmt.Errorf("listing the repositories of %s: %w", org, err)
 	}
 
 	slugs := make([]string, 0, len(repos))
@@ -46,8 +40,10 @@ func OrgRepos(ctx context.Context, org string) ([]string, error) {
 // fix audits twice (plan, then the post-apply re-audit) and both passes must
 // judge the same set, or a repository created mid-run would appear in the
 // report as a fix that was never planned.
-func AuditMany(ctx context.Context, org string, repos []string, overrides map[string]string) ([]Finding, []Change) {
-	findings, changes := AuditOrg(ctx, org, overrides)
+func (c *Connection) AuditMany(
+	ctx context.Context, org string, repos []string, overrides map[string]string,
+) ([]Finding, []Change) {
+	findings, changes := c.AuditOrg(ctx, org, overrides)
 	target := "org " + org
 
 	for index := range findings {
@@ -59,7 +55,7 @@ func AuditMany(ctx context.Context, org string, repos []string, overrides map[st
 	}
 
 	for _, slug := range repos {
-		repoFindings, repoChanges := Audit(ctx, slug, overrides)
+		repoFindings, repoChanges := c.Audit(ctx, slug, overrides)
 
 		for index := range repoFindings {
 			repoFindings[index].Target = slug

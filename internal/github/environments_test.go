@@ -22,7 +22,9 @@ func workflowListing(names ...string) stubResponse {
 
 // fileResponse is the contents-API answer for a file with the given text.
 func fileResponse(text string) stubResponse {
-	return stubResponse{Body: `{"content":"` + base64.StdEncoding.EncodeToString([]byte(text)) + `"}`}
+	return stubResponse{
+		Body: `{"type":"file","encoding":"base64","content":"` + base64.StdEncoding.EncodeToString([]byte(text)) + `"}`,
+	}
 }
 
 // signingWorkflow is a release workflow whose sign job reads the signing
@@ -75,7 +77,7 @@ func TestRepositorySecretIsAdvisory(t *testing.T) { //nolint:paralleltest // ser
 	}
 	stubGH(t, responses)
 
-	findings, changes := github.Audit(t.Context(), testRepo, nil)
+	findings, changes := connect(t).Audit(t.Context(), testRepo, nil)
 
 	finding, found := findingByCheck(findings, "actions-secrets")
 	if !found || finding.Status != github.StatusAdvisory {
@@ -98,7 +100,7 @@ func TestRepositorySecretIsAdvisory(t *testing.T) { //nolint:paralleltest // ser
 func TestReleaseEnvCompliant(t *testing.T) { //nolint:paralleltest // serial: sets the process environment.
 	stubGH(t, signingResponses())
 
-	findings, changes := github.Audit(t.Context(), testRepo, nil)
+	findings, changes := connect(t).Audit(t.Context(), testRepo, nil)
 
 	if finding, _ := findingByCheck(findings, "environments"); finding.Status != github.StatusOK {
 		t.Errorf("environments: %+v, want ok", finding)
@@ -117,12 +119,12 @@ func TestReleaseEnvCreated(t *testing.T) { //nolint:paralleltest // serial: sets
 	responses["GET repos/test/repo/environments?per_page=100"] = stubResponse{
 		Body: `{"total_count":0,"environments":[]}`,
 	}
-	responses["GET orgs/test/members?role=admin&per_page=100"] = stubResponse{Body: `[{"login":"alice","id":7}]`}
+	responses["GET orgs/test/members?per_page=100&role=admin"] = stubResponse{Body: `[{"login":"alice","id":7}]`}
 	responses["PUT repos/test/repo/environments/release"] = stubResponse{}
 	responses["POST "+releasePoliciesPath] = stubResponse{}
 	logPath := stubGH(t, responses)
 
-	findings, changes := github.Audit(t.Context(), testRepo, nil)
+	findings, changes := connect(t).Audit(t.Context(), testRepo, nil)
 
 	finding, _ := findingByCheck(findings, "environments")
 	if finding.Status != github.StatusFail || finding.Current != "does not exist" {
@@ -141,8 +143,8 @@ func TestReleaseEnvCreated(t *testing.T) { //nolint:paralleltest // serial: sets
 
 	for _, want := range []string{
 		`PUT repos/test/repo/environments/release`,
-		`"deployment_branch_policy":{"custom_branch_policies":true,"protected_branches":false}`,
-		`"reviewers":[{"id":7,"type":"User"}]`,
+		`"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}`,
+		`"reviewers":[{"type":"User","id":7}]`,
 		`POST ` + releasePoliciesPath,
 		`{"name":"v*","type":"tag"}`,
 	} {
@@ -165,7 +167,7 @@ func TestReleaseEnvStrayPolicyRemoved(t *testing.T) { //nolint:paralleltest // s
 	responses["DELETE "+releasePoliciesPath+"/1"] = stubResponse{}
 	logPath := stubGH(t, responses)
 
-	findings, changes := github.Audit(t.Context(), testRepo, nil)
+	findings, changes := connect(t).Audit(t.Context(), testRepo, nil)
 
 	if finding, _ := findingByCheck(findings, "environments"); finding.Status != github.StatusFail ||
 		!strings.Contains(finding.Current, "branch main") {
@@ -181,7 +183,7 @@ func TestReleaseEnvStrayPolicyRemoved(t *testing.T) { //nolint:paralleltest // s
 	}
 
 	calls := callLog(t, logPath)
-	if !strings.Contains(calls, `"reviewers":[{"id":7,"type":"User"}]`) {
+	if !strings.Contains(calls, `"reviewers":[{"type":"User","id":7}]`) {
 		t.Errorf("the existing reviewer was not kept:\n%s", calls)
 	}
 
@@ -208,7 +210,7 @@ func TestReleaseEnvWithoutReviewerFails(t *testing.T) { //nolint:paralleltest //
 	}
 	stubGH(t, responses)
 
-	findings, changes := github.Audit(t.Context(), testRepo, nil)
+	findings, changes := connect(t).Audit(t.Context(), testRepo, nil)
 
 	if finding, _ := findingByCheck(findings, "environments"); finding.Status != github.StatusFail ||
 		finding.Current != "requires no reviewer" {
@@ -236,7 +238,7 @@ func TestReleaseEnvAdminBypassFixed(t *testing.T) { //nolint:paralleltest // ser
 	responses["PUT repos/test/repo/environments/release"] = stubResponse{}
 	logPath := stubGH(t, responses)
 
-	findings, changes := github.Audit(t.Context(), testRepo, nil)
+	findings, changes := connect(t).Audit(t.Context(), testRepo, nil)
 
 	if finding, _ := findingByCheck(findings, "environments"); finding.Status != github.StatusFail ||
 		finding.Current != "lets administrators deploy without the review" {
@@ -252,7 +254,7 @@ func TestReleaseEnvAdminBypassFixed(t *testing.T) { //nolint:paralleltest // ser
 	}
 
 	calls := callLog(t, logPath)
-	for _, want := range []string{`"can_admins_bypass":false`, `"reviewers":[{"id":7,"type":"User"}]`} {
+	for _, want := range []string{`"can_admins_bypass":false`, `"reviewers":[{"type":"User","id":7}]`} {
 		if !strings.Contains(calls, want) {
 			t.Errorf("the fix did not send %s:\n%s", want, calls)
 		}
@@ -273,7 +275,7 @@ func TestReleaseEnvMissingSecretNamed(t *testing.T) { //nolint:paralleltest // s
 	}
 	stubGH(t, responses)
 
-	findings, changes := github.Audit(t.Context(), testRepo, nil)
+	findings, changes := connect(t).Audit(t.Context(), testRepo, nil)
 
 	finding, _ := findingByCheck(findings, "environments")
 	if finding.Status != github.StatusFail ||
@@ -296,10 +298,10 @@ func TestSigningSecretNeedsReleaseEnv(t *testing.T) { //nolint:paralleltest // s
 	responses["GET repos/test/repo/environments?per_page=100"] = stubResponse{
 		Body: `{"total_count":0,"environments":[]}`,
 	}
-	responses["GET orgs/test/members?role=admin&per_page=100"] = stubResponse{Body: `[{"login":"alice","id":7}]`}
+	responses["GET orgs/test/members?per_page=100&role=admin"] = stubResponse{Body: `[{"login":"alice","id":7}]`}
 	stubGH(t, responses)
 
-	findings, changes := github.Audit(t.Context(), testRepo, nil)
+	findings, changes := connect(t).Audit(t.Context(), testRepo, nil)
 
 	if finding, _ := findingByCheck(findings, "environments"); finding.Current != "does not exist" {
 		t.Fatalf("environments: %+v", finding)
@@ -326,7 +328,7 @@ func TestEnvAdmittingEveryBranchFails(t *testing.T) { //nolint:paralleltest // s
 	}
 	stubGH(t, responses)
 
-	findings, changes := github.Audit(t.Context(), testRepo, nil)
+	findings, changes := connect(t).Audit(t.Context(), testRepo, nil)
 
 	if finding, _ := findingByCheck(findings, "environments"); finding.Status != github.StatusFail ||
 		finding.Current != "every branch" {
@@ -335,6 +337,32 @@ func TestEnvAdmittingEveryBranchFails(t *testing.T) { //nolint:paralleltest // s
 
 	if len(changes) != 0 {
 		t.Errorf("the refs an environment admits are the project's, yet a change was planned: %+v", changes)
+	}
+}
+
+// TestEnvNamedWithSlashHoldsItsSecrets: an environment whose name holds a
+// slash is asked for its secrets under that one name.
+func TestEnvNamedWithSlashHoldsItsSecrets(t *testing.T) { //nolint:paralleltest // serial: sets the process environment.
+	responses := compliantResponses()
+	responses["GET repos/test/repo/contents/.github/workflows"] = workflowListing("deploy.yaml")
+	responses["GET repos/test/repo/contents/.github/workflows/deploy.yaml"] = fileResponse(
+		"on:\n  push:\n    branches: [main]\njobs:\n  deploy:\n    environment: deploy/prod\n" +
+			"    env:\n      T: ${{ secrets.DEPLOY_TOKEN }}\n",
+	)
+	responses["GET repos/test/repo/environments?per_page=100"] = stubResponse{
+		Body: `{"total_count":1,"environments":[{"name":"deploy/prod","protection_rules":[],` +
+			`"deployment_branch_policy":{"protected_branches":true,"custom_branch_policies":false}}]}`,
+	}
+	responses["GET repos/test/repo/environments/deploy%2Fprod/secrets?per_page=100"] = stubResponse{
+		Body: `{"total_count":0,"secrets":[]}`,
+	}
+	stubGH(t, responses)
+
+	findings, _ := connect(t).Audit(t.Context(), testRepo, nil)
+
+	if finding, _ := findingByCheck(findings, "environments"); finding.Status != github.StatusFail ||
+		finding.Current != "no DEPLOY_TOKEN in deploy/prod" {
+		t.Fatalf("environments: %+v, want the secret the environment does not hold", finding)
 	}
 }
 
@@ -349,7 +377,7 @@ func TestEnvNamedButMissingFails(t *testing.T) { //nolint:paralleltest // serial
 	)
 	stubGH(t, responses)
 
-	findings, _ := github.Audit(t.Context(), testRepo, nil)
+	findings, _ := connect(t).Audit(t.Context(), testRepo, nil)
 
 	if finding, _ := findingByCheck(findings, "environments"); finding.Status != github.StatusFail ||
 		finding.Current != "missing" {
@@ -364,7 +392,7 @@ func TestUnreadableWorkflowIsUnverifiable(t *testing.T) { //nolint:paralleltest 
 	responses["GET repos/test/repo/contents/.github/workflows"] = workflowListing("deploy.yaml")
 	stubGH(t, responses)
 
-	findings, _ := github.Audit(t.Context(), testRepo, nil)
+	findings, _ := connect(t).Audit(t.Context(), testRepo, nil)
 
 	if finding, _ := findingByCheck(findings, "environments"); finding.Status != github.StatusUnverifiable {
 		t.Fatalf("environments: %+v, want unverifiable", finding)
@@ -378,13 +406,13 @@ func TestReleaseEnvForUserOwnedRepo(t *testing.T) { //nolint:paralleltest // ser
 	responses["GET repos/test/repo/environments?per_page=100"] = stubResponse{
 		Body: `{"total_count":0,"environments":[]}`,
 	}
-	responses["GET orgs/test/members?role=admin&per_page=100"] = stubResponse{NotFound: true}
+	responses["GET orgs/test/members?per_page=100&role=admin"] = stubResponse{NotFound: true}
 	responses["GET users/test"] = stubResponse{Body: `{"login":"test","id":9}`}
 	responses["PUT repos/test/repo/environments/release"] = stubResponse{}
 	responses["POST "+releasePoliciesPath] = stubResponse{}
 	logPath := stubGH(t, responses)
 
-	_, changes := github.Audit(t.Context(), testRepo, nil)
+	_, changes := connect(t).Audit(t.Context(), testRepo, nil)
 	if len(changes) != 1 {
 		t.Fatalf("changes: %+v, want the environment created", changes)
 	}
@@ -393,7 +421,7 @@ func TestReleaseEnvForUserOwnedRepo(t *testing.T) { //nolint:paralleltest // ser
 		t.Fatal(err)
 	}
 
-	if calls := callLog(t, logPath); !strings.Contains(calls, `"reviewers":[{"id":9,"type":"User"}]`) {
+	if calls := callLog(t, logPath); !strings.Contains(calls, `"reviewers":[{"type":"User","id":9}]`) {
 		t.Errorf("the owning user does not review:\n%s", calls)
 	}
 }
@@ -414,10 +442,10 @@ func TestAppleLaneCallerNeedsRelease(t *testing.T) { //nolint:paralleltest // se
 	responses["GET repos/test/repo/environments?per_page=100"] = stubResponse{
 		Body: `{"total_count":0,"environments":[]}`,
 	}
-	responses["GET orgs/test/members?role=admin&per_page=100"] = stubResponse{Body: `[{"login":"alice","id":7}]`}
+	responses["GET orgs/test/members?per_page=100&role=admin"] = stubResponse{Body: `[{"login":"alice","id":7}]`}
 	stubGH(t, responses)
 
-	findings, changes := github.Audit(t.Context(), testRepo, nil)
+	findings, changes := connect(t).Audit(t.Context(), testRepo, nil)
 
 	if finding, _ := findingByCheck(findings, "environments"); finding.Current != "does not exist" {
 		t.Fatalf("environments: %+v, want the missing release environment", finding)
@@ -435,7 +463,7 @@ func TestAppleLaneCallerNeedsRelease(t *testing.T) { //nolint:paralleltest // se
 	}
 	stubGH(t, responses)
 
-	findings, _ = github.Audit(t.Context(), testRepo, nil)
+	findings, _ = connect(t).Audit(t.Context(), testRepo, nil)
 
 	finding, _ := findingByCheck(findings, "environments")
 	if finding.Status != github.StatusFail ||
@@ -456,7 +484,7 @@ func TestCalledOnlyWorkflowDeploysNowhere(t *testing.T) { //nolint:paralleltest 
 	)
 	stubGH(t, responses)
 
-	findings, changes := github.Audit(t.Context(), testRepo, nil)
+	findings, changes := connect(t).Audit(t.Context(), testRepo, nil)
 
 	if finding, _ := findingByCheck(findings, "environments"); finding.Status != github.StatusOK {
 		t.Errorf("environments: %+v, want ok", finding)

@@ -2,11 +2,12 @@ package github
 
 import (
 	"context"
-	"encoding/base64"
 	"fmt"
 	"slices"
 	"sort"
 	"strings"
+
+	api "go.farcloser.world/fragglerock/github"
 
 	"github.com/farcloser/limen/internal/workflow"
 )
@@ -24,53 +25,14 @@ const (
 	policyTypeTag         = "tag"
 	ruleRequiredReviewers = "required_reviewers"
 	reviewerTypeUser      = "User"
-	workflowsListing      = "/contents/.github/workflows"
+	workflowsDirectory    = ".github/workflows"
 	maxEnvironmentReviews = 6
 )
 
-// environment is one entry of GET /repos/{owner}/{repo}/environments.
-type environment struct {
-	DeploymentBranchPolicy *deploymentBranchPolicy `json:"deployment_branch_policy"`
-	Name                   string                  `json:"name"`
-	ProtectionRules        []protectionRule        `json:"protection_rules"`
-	// CanAdminsBypass is GitHub's default for a new environment: an
-	// administrator deploys without the required review.
-	CanAdminsBypass bool `json:"can_admins_bypass"`
-}
-
-type protectionRule struct {
-	Type              string                `json:"type"`
-	Reviewers         []environmentReviewer `json:"reviewers"`
-	WaitTimer         int                   `json:"wait_timer"`
-	PreventSelfReview bool                  `json:"prevent_self_review"`
-}
-
-type environmentReviewer struct {
-	Type     string           `json:"type"`
-	Reviewer reviewerIdentity `json:"reviewer"`
-}
-
-type reviewerIdentity struct {
-	ID int64 `json:"id"`
-}
-
-// deploymentBranchPolicy is null when every branch may deploy.
-type deploymentBranchPolicy struct {
-	ProtectedBranches    bool `json:"protected_branches"`
-	CustomBranchPolicies bool `json:"custom_branch_policies"`
-}
-
-// branchPolicy is one entry of the environment's deployment-branch-policies.
-type branchPolicy struct {
-	Name string `json:"name"`
-	Type string `json:"type"`
-	ID   int64  `json:"id"`
-}
-
 // reviewers returns the required reviewers the environment's rules name,
 // and the rule's other settings, which a reconciling PUT must resend.
-func (e environment) reviewers() (reviewers []map[string]any, wait int, preventSelf bool) {
-	for _, rule := range e.ProtectionRules {
+func reviewersOf(env api.Environment) (reviewers []api.RequiredReviewer, wait int, preventSelf bool) {
+	for _, rule := range env.ProtectionRules {
 		if rule.Type != ruleRequiredReviewers {
 			continue
 		}
@@ -78,11 +40,11 @@ func (e environment) reviewers() (reviewers []map[string]any, wait int, preventS
 		preventSelf = rule.PreventSelfReview
 
 		for _, reviewer := range rule.Reviewers {
-			reviewers = append(reviewers, map[string]any{jsonTypeKey: reviewer.Type, "id": reviewer.Reviewer.ID})
+			reviewers = append(reviewers, api.RequiredReviewer{Type: reviewer.Type, ID: reviewer.Reviewer.ID})
 		}
 	}
 
-	for _, rule := range e.ProtectionRules {
+	for _, rule := range env.ProtectionRules {
 		if rule.Type == "wait_timer" {
 			wait = rule.WaitTimer
 		}
@@ -99,14 +61,14 @@ type environmentNeeds struct {
 }
 
 // slug is the repository as owner/name.
-func (c client) slug() string { return strings.TrimPrefix(c.base, "repos/") }
+func (c client) slug() string { return c.owner + "/" + c.repo }
 
 // auditActionsSecrets: a repository secret is one every write account reads
 // from a branch of its own, so any present is an advisory naming the move.
 func (a *auditor) auditActionsSecrets() {
-	secrets, outcome := listPages[orgNamed](a.ctx, a.client, "/actions/secrets?per_page=100", "secrets")
-	if outcome.err != nil || outcome.notFound {
-		a.unverifiable(orNotFound(outcome), checkActionsSecrets)
+	secrets, err := a.client.read.Secrets(a.ctx, a.client.owner, a.client.repo)
+	if err != nil {
+		a.unverifiable(err, checkActionsSecrets)
 
 		return
 	}
@@ -135,9 +97,9 @@ func (a *auditor) auditActionsSecrets() {
 // secrets its jobs read; the release environment admits v* tags alone and
 // waits for an owner. The first departure is the finding, as with rulesets.
 func (a *auditor) auditEnvironments() {
-	environments, outcome := listPages[environment](a.ctx, a.client, "/environments?per_page=100", "environments")
-	if outcome.err != nil || outcome.notFound {
-		a.unverifiable(orNotFound(outcome), checkEnvironments)
+	environments, err := a.client.read.Environments(a.ctx, a.client.owner, a.client.repo)
+	if err != nil {
+		a.unverifiable(err, checkEnvironments)
 
 		return
 	}
@@ -149,7 +111,7 @@ func (a *auditor) auditEnvironments() {
 		return
 	}
 
-	byName := map[string]environment{}
+	byName := map[string]api.Environment{}
 	for _, env := range environments {
 		byName[env.Name] = env
 	}
@@ -174,7 +136,7 @@ func (a *auditor) auditEnvironments() {
 
 // environmentOrder lists the environments to judge: release first (it has
 // the fix), then the rest by name, existing or only named by a job.
-func environmentOrder(existing map[string]environment, needs map[string]environmentNeeds) []string {
+func environmentOrder(existing map[string]api.Environment, needs map[string]environmentNeeds) []string {
 	seen := map[string]bool{}
 
 	var names []string
@@ -204,7 +166,7 @@ func environmentOrder(existing map[string]environment, needs map[string]environm
 // auditPlainEnvironment judges an environment other than release: it exists,
 // admits some refs rather than all, and holds what its jobs read. True when
 // it flagged.
-func (a *auditor) auditPlainEnvironment(env environment, exists bool, name string, needs environmentNeeds) bool {
+func (a *auditor) auditPlainEnvironment(env api.Environment, exists bool, name string, needs environmentNeeds) bool {
 	switch {
 	case !exists:
 		a.flag(checkEnvironments, StatusFail, "missing", "an environment admitting the refs that may deploy to it",
@@ -232,15 +194,15 @@ func (a *auditor) auditEnvironmentSecrets(name string, needs environmentNeeds) b
 		return false
 	}
 
-	held, outcome := listPages[orgNamed](a.ctx, a.client, "/environments/"+name+"/secrets?per_page=100", "secrets")
-	if outcome.err != nil || outcome.notFound {
-		a.unverifiable(orNotFound(outcome), checkEnvironments)
+	held, err := a.client.read.EnvironmentSecrets(a.ctx, a.client.owner, a.client.repo, name)
+	if err != nil {
+		a.unverifiable(err, checkEnvironments)
 
 		return true
 	}
 
 	for _, secret := range needs.secrets {
-		if slices.ContainsFunc(held, func(entry orgNamed) bool { return entry.Name == secret }) {
+		if slices.ContainsFunc(held, func(entry api.Secret) bool { return entry.Name == secret }) {
 			continue
 		}
 
@@ -259,14 +221,14 @@ func (a *auditor) auditEnvironmentSecrets(name string, needs environmentNeeds) b
 // branch policies, exactly the v* tag policy, a required reviewer, and the
 // secrets its jobs read. The shape is reconciled by one change; the secrets
 // stay the human's. True when it flagged.
-func (a *auditor) auditReleaseEnvironment(env environment, exists bool, needs environmentNeeds) bool {
+func (a *auditor) auditReleaseEnvironment(env api.Environment, exists bool, needs environmentNeeds) bool {
 	if !exists && !needs.all && len(needs.secrets) == 0 {
 		return false
 	}
 
-	policies, outcome := a.releasePolicies(env, exists)
-	if outcome.err != nil {
-		a.unverifiable(outcome.err, checkEnvironments)
+	policies, err := a.releasePolicies(env, exists)
+	if err != nil {
+		a.unverifiable(err, checkEnvironments)
 
 		return true
 	}
@@ -276,10 +238,8 @@ func (a *auditor) auditReleaseEnvironment(env environment, exists bool, needs en
 		return a.auditEnvironmentSecrets(releaseEnvironment, needs)
 	}
 
-	reviewers, wait, preventSelf := env.reviewers()
+	reviewers, wait, preventSelf := reviewersOf(env)
 	if len(reviewers) == 0 {
-		var err error
-
 		reviewers, err = a.ownerReviewers()
 		if err != nil {
 			a.flag(checkEnvironments, StatusFail, current, desired,
@@ -307,23 +267,24 @@ func (a *auditor) auditReleaseEnvironment(env environment, exists bool, needs en
 // releasePolicies lists the release environment's deployment branch
 // policies; none for an environment that does not exist or has no custom
 // policies, which GitHub answers with a 404.
-func (a *auditor) releasePolicies(env environment, exists bool) ([]branchPolicy, apiOutcome) {
+func (a *auditor) releasePolicies(env api.Environment, exists bool) ([]api.BranchPolicy, error) {
 	if !exists || env.DeploymentBranchPolicy == nil || !env.DeploymentBranchPolicy.CustomBranchPolicies {
-		return nil, apiOutcome{}
+		return nil, nil
 	}
 
-	policies, outcome := listPages[branchPolicy](a.ctx, a.client,
-		"/environments/"+releaseEnvironment+"/deployment-branch-policies?per_page=100", "branch_policies")
-	if outcome.notFound {
-		return nil, apiOutcome{}
+	policies, err := a.client.read.DeploymentBranchPolicies(a.ctx, a.client.owner, a.client.repo, releaseEnvironment)
+	if absent(err) {
+		return nil, nil
 	}
 
-	return policies, outcome
+	return policies, err //nolint:wrapcheck // the client's error names the call.
 }
 
 // releaseDrift is the first departure of the release environment from its
 // shape, phrased as the finding's current and desired values.
-func releaseDrift(env environment, exists bool, policies []branchPolicy) (current, desired string, drifted bool) {
+func releaseDrift(
+	env api.Environment, exists bool, policies []api.BranchPolicy,
+) (current, desired string, drifted bool) {
 	const want = "admits " + releaseTagPattern + " tags alone, owner review required, no admin bypass"
 
 	switch {
@@ -337,11 +298,13 @@ func releaseDrift(env environment, exists bool, policies []branchPolicy) (curren
 		return "admits " + describePolicies(policies), want, true
 	}
 
-	if reviewers, _, _ := env.reviewers(); len(reviewers) == 0 {
+	if reviewers, _, _ := reviewersOf(env); len(reviewers) == 0 {
 		return "requires no reviewer", want, true
 	}
 
-	if env.CanAdminsBypass {
+	// GitHub's default for a new environment: an administrator deploys
+	// without the required review.
+	if env.CanAdminsBypass != nil && *env.CanAdminsBypass {
 		return "lets administrators deploy without the review", want, true
 	}
 
@@ -349,11 +312,11 @@ func releaseDrift(env environment, exists bool, policies []branchPolicy) (curren
 }
 
 // isReleaseTagPolicy is exactly one policy, the v* tag.
-func isReleaseTagPolicy(policies []branchPolicy) bool {
+func isReleaseTagPolicy(policies []api.BranchPolicy) bool {
 	return len(policies) == 1 && policies[0].Name == releaseTagPattern && policies[0].Type == policyTypeTag
 }
 
-func describePolicies(policies []branchPolicy) string {
+func describePolicies(policies []api.BranchPolicy) string {
 	if len(policies) == 0 {
 		return "no ref"
 	}
@@ -368,34 +331,26 @@ func describePolicies(policies []branchPolicy) string {
 
 // ownerReviewers are the repository owner's humans: the organization's
 // owners, or the user the repository belongs to, up to the six GitHub takes.
-func (a *auditor) ownerReviewers() ([]map[string]any, error) {
-	var owners []struct {
-		Login string `json:"login"`
-		ID    int64  `json:"id"`
-	}
-
-	outcome := orgClient(a.owner).getJSONAllPages(a.ctx, "/members?role=admin&per_page=100", &owners)
+func (a *auditor) ownerReviewers() ([]api.RequiredReviewer, error) {
+	owners, err := a.client.read.OrganizationOwners(a.ctx, a.owner)
 
 	switch {
-	case outcome.notFound:
-		var user struct {
-			ID int64 `json:"id"`
+	case absent(err):
+		user, unknown := a.client.read.User(a.ctx, a.owner)
+		if unknown != nil {
+			return nil, unknown //nolint:wrapcheck // the client's error names the call.
 		}
 
-		if userOutcome := (client{base: "users/" + a.owner}).getJSON(a.ctx, "", &user); userOutcome.err != nil {
-			return nil, userOutcome.err
-		}
-
-		return []map[string]any{{jsonTypeKey: reviewerTypeUser, "id": user.ID}}, nil
-	case outcome.err != nil:
-		return nil, outcome.err
+		return []api.RequiredReviewer{{Type: reviewerTypeUser, ID: user.ID}}, nil
+	case err != nil:
+		return nil, err //nolint:wrapcheck // the client's error names the call.
 	case len(owners) == 0:
 		return nil, fmt.Errorf("%w: %s has no owner the token can see", errFieldNotVisible, a.owner)
 	}
 
-	reviewers := make([]map[string]any, 0, len(owners))
+	reviewers := make([]api.RequiredReviewer, 0, len(owners))
 	for _, owner := range owners[:min(len(owners), maxEnvironmentReviews)] {
-		reviewers = append(reviewers, map[string]any{jsonTypeKey: reviewerTypeUser, "id": owner.ID})
+		reviewers = append(reviewers, api.RequiredReviewer{Type: reviewerTypeUser, ID: owner.ID})
 	}
 
 	return reviewers, nil
@@ -405,27 +360,26 @@ func (a *auditor) ownerReviewers() ([]map[string]any, error) {
 // sets its reviewers and policy kind, then the tag policy added and every
 // other policy removed.
 type releaseTarget struct {
-	reviewers   []map[string]any
-	policies    []branchPolicy
+	reviewers   []api.RequiredReviewer
+	policies    []api.BranchPolicy
 	wait        int
 	preventSelf bool
 }
 
-func (t releaseTarget) apply(ctx context.Context, apiClient client) error {
-	err := apiClient.writeJSON(ctx, "PUT", "/environments/"+releaseEnvironment, map[string]any{
-		"wait_timer":          t.wait,
-		"prevent_self_review": t.preventSelf,
-		"reviewers":           t.reviewers,
-		"can_admins_bypass":   false,
-		"deployment_branch_policy": map[string]any{
-			"protected_branches": false, "custom_branch_policies": true,
-		},
+func (t releaseTarget) apply(ctx context.Context, target client) error {
+	refused := false
+
+	err := target.write.SetEnvironment(ctx, target.owner, target.repo, releaseEnvironment, api.EnvironmentSettings{
+		WaitTimer:              t.wait,
+		PreventSelfReview:      t.preventSelf,
+		Reviewers:              t.reviewers,
+		CanAdminsBypass:        &refused,
+		DeploymentBranchPolicy: &api.DeploymentBranchPolicy{CustomBranchPolicies: true},
 	})
 	if err != nil {
-		return err
+		return err //nolint:wrapcheck // the client's error names the call.
 	}
 
-	base := "/environments/" + releaseEnvironment + "/deployment-branch-policies"
 	present := false
 
 	for _, policy := range t.policies {
@@ -435,8 +389,9 @@ func (t releaseTarget) apply(ctx context.Context, apiClient client) error {
 			continue
 		}
 
-		if err := apiClient.deleteResource(ctx, fmt.Sprintf("%s/%d", base, policy.ID)); err != nil {
-			return err
+		err = target.write.DeleteDeploymentBranchPolicy(ctx, target.owner, target.repo, releaseEnvironment, policy.ID)
+		if err != nil {
+			return err //nolint:wrapcheck // the client's error names the call.
 		}
 	}
 
@@ -444,12 +399,11 @@ func (t releaseTarget) apply(ctx context.Context, apiClient client) error {
 		return nil
 	}
 
-	return apiClient.writeJSON(
-		ctx,
-		"POST",
-		base,
-		map[string]any{jsonNameKey: releaseTagPattern, jsonTypeKey: policyTypeTag},
+	_, err = target.write.CreateDeploymentBranchPolicy(
+		ctx, target.owner, target.repo, releaseEnvironment, releaseTagPattern, policyTypeTag,
 	)
+
+	return err //nolint:wrapcheck // the client's error names the call.
 }
 
 // workflowEnvironments reads the default branch's workflows through the
@@ -458,19 +412,13 @@ func (t releaseTarget) apply(ctx context.Context, apiClient client) error {
 // it declares. An unreadable workflow is an error: the environments it names
 // cannot be judged.
 func (a *auditor) workflowEnvironments() (map[string]environmentNeeds, error) {
-	var entries []struct {
-		Name string `json:"name"`
-		Path string `json:"path"`
-		Type string `json:"type"`
-	}
-
-	listing := a.client.getJSON(a.ctx, workflowsListing, &entries)
-	if listing.notFound {
+	entries, err := a.client.read.Directory(a.ctx, a.client.owner, a.client.repo, workflowsDirectory, "")
+	if absent(err) {
 		return map[string]environmentNeeds{}, nil
 	}
 
-	if listing.err != nil {
-		return nil, listing.err
+	if err != nil {
+		return nil, err //nolint:wrapcheck // the client's error names the call.
 	}
 
 	needs := map[string]environmentNeeds{}
@@ -480,7 +428,7 @@ func (a *auditor) workflowEnvironments() (map[string]environmentNeeds, error) {
 			continue
 		}
 
-		content, err := a.fileContent("/contents/" + entry.Path)
+		content, err := a.fileContent(entry.Path)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", entry.Path, err)
 		}
@@ -549,21 +497,13 @@ func appleLaneSecrets() []string {
 	return []string{"APPLE_DEVELOPER_ID_P12", "APPLE_DEVELOPER_ID_P12_PASSWORD"}
 }
 
-// fileContent reads one file through the contents API.
+// fileContent reads one file of the default branch, by its path in the
+// repository.
 func (a *auditor) fileContent(path string) ([]byte, error) {
-	var file struct {
-		Content string `json:"content"`
-	}
-
-	outcome := a.client.getJSON(a.ctx, path, &file)
-	if outcome.err != nil || outcome.notFound {
-		return nil, orNotFound(outcome)
-	}
-
-	decoded, err := base64.StdEncoding.DecodeString(strings.ReplaceAll(file.Content, "\n", ""))
+	file, err := a.client.read.File(a.ctx, a.client.owner, a.client.repo, path, "")
 	if err != nil {
-		return nil, fmt.Errorf("decoding %s: %w", path, err)
+		return nil, err //nolint:wrapcheck // the client's error names the call.
 	}
 
-	return decoded, nil
+	return file.Content, nil
 }

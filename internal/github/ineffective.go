@@ -11,6 +11,8 @@
 
 package github
 
+import api "go.farcloser.world/fragglerock/github"
+
 const (
 	planFree          = "free"
 	ineffectivePrefix = "the fix applied without error, but GitHub left the setting unchanged: "
@@ -48,25 +50,14 @@ func MarkIneffective(findings []Finding, applied []string) {
 	}
 }
 
-// ownerPlan is the subset of GET /orgs/{org} the auto-merge check reads.
-type ownerPlan struct {
-	Plan *planSummary `json:"plan"`
-}
-
-type planSummary struct {
-	Name string `json:"name"`
-}
-
 // ownerPlanFree reports whether the repository's owner is an organization on
 // the Free plan, the case where GitHub accepts and ignores the write that
 // enables auto-merge on a private repository. Anything else — a user owner,
 // a plan the token cannot see, another plan — is false: the write is then
 // planned, and MarkIneffective names it if it was ignored.
 func (a *auditor) ownerPlanFree() bool {
-	var org ownerPlan
-
-	outcome := orgClient(a.owner).getJSON(a.ctx, "", &org)
-	if outcome.err != nil || outcome.notFound || org.Plan == nil {
+	org, err := a.client.read.Organization(a.ctx, a.owner)
+	if err != nil || org.Plan == nil {
 		return false
 	}
 
@@ -75,7 +66,7 @@ func (a *auditor) ownerPlanFree() bool {
 
 // autoMergeFailMessage is the auto-merge finding's message, which on a
 // private repository says up front that the fix may be accepted and ignored.
-func autoMergeFailMessage(settings repoSettings) string {
+func autoMergeFailMessage(settings *api.Repository) string {
 	const base = "auto-merge must be allowed (Renovate merges green PRs)"
 
 	if !settings.Private {

@@ -102,19 +102,20 @@ func githubAudit(ctx context.Context, scope githubScope, stderr io.Writer) (audi
 
 	// Before the first API call, so a run with no token fails once, with
 	// its cause, rather than every check.
-	if err := github.Preflight(ctx); err != nil {
+	conn, err := github.Connect(ctx)
+	if err != nil {
 		_, _ = fmt.Fprintf(stderr, errFormat, err)
 
 		return nil, "", false
 	}
 
 	if scope.allRepos {
-		return githubSweep(ctx, scope.org, stderr)
+		return githubSweep(ctx, conn, scope.org, stderr)
 	}
 
 	if scope.org != "" {
 		runner := func(overrides map[string]string) ([]github.Finding, []github.Change) {
-			return github.AuditOrg(ctx, scope.org, overrides)
+			return conn.AuditOrg(ctx, scope.org, overrides)
 		}
 
 		return runner, "org " + scope.org, true
@@ -126,7 +127,7 @@ func githubAudit(ctx context.Context, scope githubScope, stderr io.Writer) (audi
 	}
 
 	runner := func(overrides map[string]string) ([]github.Finding, []github.Change) {
-		return github.Audit(ctx, repo, overrides)
+		return conn.Audit(ctx, repo, overrides)
 	}
 
 	return runner, repo, true
@@ -136,8 +137,10 @@ func githubAudit(ctx context.Context, scope githubScope, stderr io.Writer) (audi
 // non-archived repository in it. The repository list is read once, here, and
 // captured by the runner — fix audits twice, and both passes must judge the
 // same set.
-func githubSweep(ctx context.Context, orgFlag string, stderr io.Writer) (auditRunner, string, bool) {
-	repos, err := github.OrgRepos(ctx, orgFlag)
+func githubSweep(
+	ctx context.Context, conn *github.Connection, orgFlag string, stderr io.Writer,
+) (auditRunner, string, bool) {
+	repos, err := conn.OrgRepos(ctx, orgFlag)
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, errFormat, err)
 
@@ -145,7 +148,7 @@ func githubSweep(ctx context.Context, orgFlag string, stderr io.Writer) (auditRu
 	}
 
 	runner := func(overrides map[string]string) ([]github.Finding, []github.Change) {
-		return github.AuditMany(ctx, orgFlag, repos, overrides)
+		return conn.AuditMany(ctx, orgFlag, repos, overrides)
 	}
 
 	return runner, fmt.Sprintf("org %s and its %d repositories", orgFlag, len(repos)), true

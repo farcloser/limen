@@ -33,7 +33,7 @@ func TestDeclarationHeld(t *testing.T) { //nolint:paralleltest // serial: sets t
 	)}
 	stubGH(t, responses)
 
-	findings, changes := github.Audit(t.Context(), testRepo, nil)
+	findings, changes := connect(t).Audit(t.Context(), testRepo, nil)
 
 	for _, check := range declarationChecks() {
 		if finding, found := findingByCheck(findings, check); !found || finding.Status != github.StatusOK {
@@ -57,7 +57,7 @@ func TestDeclarationDiffers(t *testing.T) { //nolint:paralleltest // serial: set
 	responses["PUT repos/test/repo/topics"] = stubResponse{}
 	logPath := stubGH(t, responses)
 
-	findings, changes := github.Audit(t.Context(), testRepo, nil)
+	findings, changes := connect(t).Audit(t.Context(), testRepo, nil)
 
 	want := map[string][2]string{
 		"description": {"a description", `A "new" one: with a colon`},
@@ -106,7 +106,7 @@ func TestDeclarationClears(t *testing.T) { //nolint:paralleltest // serial: sets
 	responses["PUT repos/test/repo/topics"] = stubResponse{}
 	logPath := stubGH(t, responses)
 
-	findings, changes := github.Audit(t.Context(), testRepo, nil)
+	findings, changes := connect(t).Audit(t.Context(), testRepo, nil)
 
 	if finding, _ := findingByCheck(findings, "homepage"); finding.Status != github.StatusFail ||
 		finding.Current != "https://old.example/" || finding.Desired != "(none)" {
@@ -137,7 +137,7 @@ func TestDeclarationClears(t *testing.T) { //nolint:paralleltest // serial: sets
 func TestDeclarationWithoutTopicsOnPublic(t *testing.T) { //nolint:paralleltest // serial: sets the process environment.
 	stubGH(t, declaredResponses("description: \"a description\"\ntopics: []\n"))
 
-	findings, changes := github.Audit(t.Context(), testRepo, nil)
+	findings, changes := connect(t).Audit(t.Context(), testRepo, nil)
 
 	if finding, _ := findingByCheck(findings, "topics"); finding.Status != github.StatusAdvisory {
 		t.Errorf("topics: %+v, want an advisory", finding)
@@ -154,7 +154,7 @@ func TestDeclarationWithoutTopicsOnPublic(t *testing.T) { //nolint:paralleltest 
 func TestDeclarationNotTheShape(t *testing.T) { //nolint:paralleltest // serial: sets the process environment.
 	stubGH(t, declaredResponses("description: a plain scalar\ntopics: []\n"))
 
-	findings, changes := github.Audit(t.Context(), testRepo, nil)
+	findings, changes := connect(t).Audit(t.Context(), testRepo, nil)
 
 	for _, check := range declarationChecks() {
 		finding, _ := findingByCheck(findings, check)
@@ -176,7 +176,7 @@ func TestDeclarationUnreadable(t *testing.T) { //nolint:paralleltest // serial: 
 	responses[declarationPath] = stubResponse{Fail: true}
 	stubGH(t, responses)
 
-	findings, _ := github.Audit(t.Context(), testRepo, nil)
+	findings, _ := connect(t).Audit(t.Context(), testRepo, nil)
 
 	for _, check := range declarationChecks() {
 		if finding, _ := findingByCheck(findings, check); finding.Status != github.StatusUnverifiable {
@@ -193,7 +193,7 @@ func TestDeclarationExempted(t *testing.T) { //nolint:paralleltest // serial: se
 	responses["PATCH repos/test/repo"] = stubResponse{}
 	logPath := stubGH(t, responses)
 
-	findings, changes := github.Audit(t.Context(), testRepo, map[string]string{"description": "set by the mirror"})
+	findings, changes := connect(t).Audit(t.Context(), testRepo, map[string]string{"description": "set by the mirror"})
 
 	if finding, _ := findingByCheck(findings, "description"); finding.Status != github.StatusOK ||
 		!strings.Contains(finding.Message, "set by the mirror") {

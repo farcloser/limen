@@ -25,7 +25,7 @@ func TestOrgReposSkipsArchived(t *testing.T) {
 		},
 	})
 
-	repos, err := github.OrgRepos(t.Context(), testOrg)
+	repos, err := connect(t).OrgRepos(t.Context(), testOrg)
 	if err != nil {
 		t.Fatalf("OrgRepos: %v", err)
 	}
@@ -52,7 +52,7 @@ func TestOrgReposPaginates(t *testing.T) {
 		"GET orgs/test-org/repos?per_page=100&type=all": {Body: "[" + strings.Join(entries, ",") + "]"},
 	})
 
-	repos, err := github.OrgRepos(t.Context(), testOrg)
+	repos, err := connect(t).OrgRepos(t.Context(), testOrg)
 	if err != nil {
 		t.Fatalf("OrgRepos: %v", err)
 	}
@@ -67,7 +67,7 @@ func TestOrgReposPaginates(t *testing.T) {
 		t.Fatalf("reading call log: %v", err)
 	}
 
-	if !strings.Contains(string(log), "GET orgs/test-org/repos?per_page=100&type=all&page=2") {
+	if !strings.Contains(string(log), secondPage("GET orgs/test-org/repos?per_page=100&type=all")) {
 		t.Error("the repository listing must follow the Link to the next page")
 	}
 }
@@ -82,7 +82,7 @@ func TestOrgReposUnreadable(t *testing.T) {
 		"GET orgs/test-org/repos?per_page=100&type=all": {Fail: true},
 	})
 
-	if _, err := github.OrgRepos(t.Context(), testOrg); err == nil {
+	if _, err := connect(t).OrgRepos(t.Context(), testOrg); err == nil {
 		t.Error("an unreadable repository list must be an error, not an empty sweep")
 	}
 }
@@ -95,7 +95,7 @@ func TestOrgReposUnreadable(t *testing.T) {
 func TestAuditManyTagsTargets(t *testing.T) {
 	stubGH(t, compliantOrgResponses())
 
-	findings, _ := github.AuditMany(t.Context(), testOrg, []string{"test-org/alpha", "test-org/beta"}, nil)
+	findings, _ := connect(t).AuditMany(t.Context(), testOrg, []string{"test-org/alpha", "test-org/beta"}, nil)
 
 	if len(findings) == 0 {
 		t.Fatal("no findings")
@@ -138,7 +138,7 @@ func TestOrgEnforcedWriteNamesTheOrg(t *testing.T) {
 
 	stubGH(t, responses)
 
-	_, changes := github.Audit(t.Context(), "test/repo", nil)
+	_, changes := connect(t).Audit(t.Context(), "test/repo", nil)
 
 	var planned *github.Change
 

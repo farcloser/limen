@@ -71,13 +71,14 @@ func runGithubWatch(ctx context.Context, args []string, stdout, stderr io.Writer
 		return 2
 	}
 
-	if err := github.Preflight(ctx); err != nil {
+	conn, err := github.Connect(ctx)
+	if err != nil {
 		_, _ = fmt.Fprintf(stderr, errFormat, err)
 
 		return 2
 	}
 
-	login, err := github.AuthenticatedUser(ctx)
+	login, err := conn.AuthenticatedUser(ctx)
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, errFormat, err)
 
@@ -98,7 +99,7 @@ func runGithubWatch(ctx context.Context, args []string, stdout, stderr io.Writer
 	var repos []string
 
 	for _, org := range orgs {
-		listed, err := github.OrgRepos(ctx, org)
+		listed, err := conn.OrgRepos(ctx, org)
 		if err != nil {
 			_, _ = fmt.Fprintf(stderr, errFormat, err)
 
@@ -110,7 +111,7 @@ func runGithubWatch(ctx context.Context, args []string, stdout, stderr io.Writer
 
 	_, _ = fmt.Fprintf(stdout, "limen github watch, as %s: %s\n", login, orgs.String())
 
-	planned, watched, failed := printWatchPlan(stdout, github.PlanWatch(ctx, repos))
+	planned, watched, failed := printWatchPlan(stdout, conn.PlanWatch(ctx, repos))
 
 	_, _ = fmt.Fprintf(stdout, "%d of %d repositories already watched\n", watched, len(repos))
 

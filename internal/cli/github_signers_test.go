@@ -15,7 +15,6 @@ import (
 	"io"
 	"maps"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -24,6 +23,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/farcloser/limen/internal/github/githubtest"
 )
 
 const (
@@ -141,7 +142,7 @@ func newFleet(t *testing.T, signingKeyPath string) *fleet {
 	t.Setenv("GIT_CONFIG_GLOBAL", config)
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 
-	server := httptest.NewServer(http.HandlerFunc(rig.serve))
+	server := githubtest.Serve(t, http.HandlerFunc(rig.serve))
 	t.Cleanup(server.Close)
 	t.Setenv("GITHUB_API_URL", server.URL)
 	t.Setenv("GH_TOKEN", "test")
@@ -323,7 +324,7 @@ func (f *fleet) contents(w http.ResponseWriter, name, ref string) {
 	}
 
 	broken.WriteString(encoded + "\n")
-	answer(w, http.StatusOK, map[string]string{"encoding": "base64", "content": broken.String()})
+	answer(w, http.StatusOK, map[string]string{"type": "file", "encoding": "base64", "content": broken.String()})
 }
 
 // openPull opens a pull request, unless the fleet was told to refuse it.
@@ -357,7 +358,8 @@ func (f *fleet) openPull(w http.ResponseWriter, r *http.Request, name string) {
 }
 
 // asGitHub is a pull request as the API answers it: what was sent, with the
-// head as an object that names its repository and the commit it is at now.
+// base as an object, and the head as one that names its repository and the
+// commit it is at now.
 func (f *fleet) asGitHub(name string, pull map[string]any) map[string]any {
 	branch := fmt.Sprint(pull["head"])
 	tip, _ := gitTry(f.t, f.bare(name), "rev-parse", "--verify", "--quiet", "refs/heads/"+branch)
@@ -370,6 +372,7 @@ func (f *fleet) asGitHub(name string, pull map[string]any) map[string]any {
 
 	shown := maps.Clone(pull)
 	shown["head"] = map[string]any{"ref": branch, "sha": tip, "repo": map[string]string{"full_name": from}}
+	shown["base"] = map[string]any{"ref": fmt.Sprint(pull["base"])}
 
 	return shown
 }
@@ -1159,7 +1162,7 @@ func TestRolloutUsage(t *testing.T) {
 	const unknown = "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
 
 	calls := 0
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	server := githubtest.Serve(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		calls++
 
 		http.Error(w, `{"message":"not asked for"}`, http.StatusInternalServerError)

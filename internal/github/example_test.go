@@ -84,8 +84,8 @@ func TestReferenceCoversEveryCheck(t *testing.T) {
 
 	stubGH(t, responses)
 
-	findings, _ := github.Audit(t.Context(), testRepo, nil)
-	orgFindings, _ := github.AuditOrg(t.Context(), testOrg, nil)
+	findings, _ := connect(t).Audit(t.Context(), testRepo, nil)
+	orgFindings, _ := connect(t).AuditOrg(t.Context(), testOrg, nil)
 
 	for _, finding := range append(findings, orgFindings...) {
 		if !documented[finding.Check] {

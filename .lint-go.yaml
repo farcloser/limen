@@ -13,6 +13,8 @@ golangci:
             # the standard library is ours (book/linting-go.md).
             allow:
               - go.farcloser.world/filesystem # the atomic write of .lint-signers
+              - go.farcloser.world/fragglerock # the GitHub API's client
+              - go.farcloser.world/xhttp # the connection the client is given
     exclusions:
       rules:
         # Structs in internal/github mirror the GitHub REST API, whose wire

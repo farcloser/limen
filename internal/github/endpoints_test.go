@@ -6,8 +6,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-
-	"github.com/farcloser/limen/internal/github"
 )
 
 // endpointFamily reduces a logged request to the endpoint it belongs to, as
@@ -53,7 +51,9 @@ func endpointFamily(line string) string {
 func TestAuditEndpointFamilies(t *testing.T) {
 	log := stubGH(t, compliantOrgResponses())
 
-	if _, err := github.AuditMany(t.Context(), testOrg, []string{"test-org/alpha", "test-org/beta"}, nil); err != nil {
+	if _, err := connect(
+		t,
+	).AuditMany(t.Context(), testOrg, []string{"test-org/alpha", "test-org/beta"}, nil); err != nil {
 		t.Fatalf("audit: %v", err)
 	}
 

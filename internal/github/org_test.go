@@ -33,7 +33,7 @@ const compliantOrgJSON = `{
 func compliantOrgResponses() map[string]stubResponse {
 	return map[string]stubResponse{
 		"GET orgs/test-org": {Body: compliantOrgJSON},
-		"GET orgs/test-org/members?role=admin&per_page=100": {Body: `[{"login": "alice"}]`},
+		"GET orgs/test-org/members?per_page=100&role=admin": {Body: `[{"login": "alice"}]`},
 		"GET orgs/test-org/actions/permissions": {
 			Body: `{"enabled_repositories": "all", "allowed_actions": "selected", "sha_pinning_required": true}`,
 		},
@@ -67,9 +67,9 @@ func compliantOrgResponses() map[string]stubResponse {
 		"GET orgs/test-org/repos?per_page=100&type=all":         {Body: `[{"name":"alpha"}]`},
 		"GET orgs/test-org/personal-access-tokens?per_page=100": {Body: `[]`},
 		"GET repos/test-org/.github":                            {Body: `{"private": false}`},
-		"GET repos/test-org/.github/contents/SECURITY.md":       {Body: `{}`},
-		"GET repos/test-org/.github/contents/CONTRIBUTING.md":   {Body: `{}`},
-		"GET repos/test-org/.github/contents/profile/README.md": {Body: `{}`},
+		"GET repos/test-org/.github/contents/SECURITY.md":       fileResponse("a policy\n"),
+		"GET repos/test-org/.github/contents/CONTRIBUTING.md":   fileResponse("a policy\n"),
+		"GET repos/test-org/.github/contents/profile/README.md": fileResponse("a policy\n"),
 	}
 }
 
@@ -81,7 +81,7 @@ func compliantOrgResponses() map[string]stubResponse {
 func TestAuditOrgCompliant(t *testing.T) {
 	stubGH(t, compliantOrgResponses())
 
-	findings, changes := github.AuditOrg(t.Context(), testOrg, nil)
+	findings, changes := connect(t).AuditOrg(t.Context(), testOrg, nil)
 
 	if len(changes) != 0 {
 		t.Errorf("a compliant organization planned %d change(s)", len(changes))
@@ -103,21 +103,21 @@ func TestAuditOrgCompliant(t *testing.T) {
 
 	// Declaring the roster via the override file is what makes a compliant
 	// org fully green.
-	findings, _ = github.AuditOrg(t.Context(), testOrg, map[string]string{"org-admins": "alice is the org"})
+	findings, _ = connect(t).AuditOrg(t.Context(), testOrg, map[string]string{"org-admins": "alice is the org"})
 	if !github.AllOK(findings) {
 		t.Error("a compliant organization with a declared roster must pass entirely")
 	}
 
 	// The declaration is load-bearing: an owner the declaration does not name
 	// brings the advisory back — a blanket exemption would hide a new owner.
-	findings, _ = github.AuditOrg(t.Context(), testOrg, map[string]string{"org-admins": "bob is the org"})
+	findings, _ = connect(t).AuditOrg(t.Context(), testOrg, map[string]string{"org-admins": "bob is the org"})
 	if finding, found := findingByCheck(findings, "org-admins"); !found || finding.Status != github.StatusAdvisory {
 		t.Errorf("an undeclared owner must surface as an advisory, got %v", finding.Status)
 	}
 
 	// Whole-token matching: a login that appears only as a SUBSTRING of the
 	// declaration ("li" inside "alice") is not declared.
-	findings, _ = github.AuditOrg(t.Context(), testOrg, map[string]string{"org-admins": "malice is the org"})
+	findings, _ = connect(t).AuditOrg(t.Context(), testOrg, map[string]string{"org-admins": "malice is the org"})
 	if finding, found := findingByCheck(findings, "org-admins"); !found || finding.Status != github.StatusAdvisory {
 		t.Errorf("a substring-only match must not count as declared, got %v", finding.Status)
 	}
@@ -164,7 +164,7 @@ func TestAuditOrgNonCompliant(t *testing.T) {
 	responses["PUT orgs/test-org/actions/permissions/fork-pr-contributor-approval"] = stubResponse{Body: `{}`}
 	logPath := stubGH(t, responses)
 
-	findings, changes := github.AuditOrg(t.Context(), testOrg, nil)
+	findings, changes := connect(t).AuditOrg(t.Context(), testOrg, nil)
 
 	wantFail := []string{
 		"org-default-repository-permission", "org-members-create-public-repositories",
@@ -226,10 +226,10 @@ func TestAuditOrgNonCompliant(t *testing.T) {
 func TestAuditOrgCommunityHealthSubdirectory(t *testing.T) {
 	responses := compliantOrgResponses()
 	responses["GET repos/test-org/.github/contents/SECURITY.md"] = stubResponse{NotFound: true}
-	responses["GET repos/test-org/.github/contents/.github/SECURITY.md"] = stubResponse{Body: "{}"}
+	responses["GET repos/test-org/.github/contents/.github/SECURITY.md"] = fileResponse("a policy\n")
 	stubGH(t, responses)
 
-	findings, _ := github.AuditOrg(t.Context(), testOrg, nil)
+	findings, _ := connect(t).AuditOrg(t.Context(), testOrg, nil)
 
 	finding, found := findingByCheck(findings, "org-community-health-content")
 	if !found || finding.Status != github.StatusOK {
@@ -253,7 +253,7 @@ func TestAuditOrgRenovateInstalled(t *testing.T) {
 	}
 	stubGH(t, responses)
 
-	findings, _ := github.AuditOrg(t.Context(), testOrg, nil)
+	findings, _ := connect(t).AuditOrg(t.Context(), testOrg, nil)
 
 	if finding, found := findingByCheck(
 		findings,
@@ -274,7 +274,7 @@ func TestAuditOrgRenovateInstalled(t *testing.T) {
 	}
 	stubGH(t, responses)
 
-	findings, changes := github.AuditOrg(t.Context(), testOrg, nil)
+	findings, changes := connect(t).AuditOrg(t.Context(), testOrg, nil)
 
 	if finding, found := findingByCheck(
 		findings,
@@ -300,7 +300,7 @@ func TestAuditOrgRenovateInstalled(t *testing.T) {
 	}
 	stubGH(t, responses)
 
-	findings, _ = github.AuditOrg(t.Context(), testOrg, nil)
+	findings, _ = connect(t).AuditOrg(t.Context(), testOrg, nil)
 
 	if finding, found := findingByCheck(
 		findings,
@@ -316,7 +316,7 @@ func TestAuditOrgRenovateInstalled(t *testing.T) {
 
 	// Self-hosted Renovate: the exemption turns the failure into an
 	// exempted-ok, as for any other check.
-	findings, _ = github.AuditOrg(
+	findings, _ = connect(t).AuditOrg(
 		t.Context(),
 		testOrg,
 		map[string]string{"org-renovate-installed": "self-hosted from ops/renovate"},
@@ -339,7 +339,7 @@ func TestAuditOrgRenovateInstalled(t *testing.T) {
 //nolint:paralleltest // serial by design: sets the process environment.
 func TestAuditOrgSecondPage(t *testing.T) {
 	responses := compliantOrgResponses()
-	responses["GET orgs/test-org/members?role=admin&per_page=100"] = stubResponse{
+	responses["GET orgs/test-org/members?per_page=100&role=admin"] = stubResponse{
 		Pages: []string{`[{"login": "alice"}]`, `[{"login": "mallory"}]`},
 	}
 	responses["GET orgs/test-org/installations?per_page=100"] = stubResponse{
@@ -350,7 +350,7 @@ func TestAuditOrgSecondPage(t *testing.T) {
 	}
 	stubGH(t, responses)
 
-	findings, _ := github.AuditOrg(t.Context(), testOrg, map[string]string{"org-admins": "alice is the org"})
+	findings, _ := connect(t).AuditOrg(t.Context(), testOrg, map[string]string{"org-admins": "alice is the org"})
 
 	if finding, found := findingByCheck(findings, "org-admins"); !found || finding.Status != github.StatusAdvisory ||
 		!strings.Contains(finding.Message, "mallory") {
@@ -378,7 +378,7 @@ func TestAuditOrgSecondPage(t *testing.T) {
 func TestAuditOrgUnverifiable(t *testing.T) {
 	stubGH(t, map[string]stubResponse{})
 
-	findings, changes := github.AuditOrg(t.Context(), testOrg, nil)
+	findings, changes := connect(t).AuditOrg(t.Context(), testOrg, nil)
 
 	if len(changes) != 0 {
 		t.Errorf("an unverifiable org audit planned %d change(s)", len(changes))
@@ -405,7 +405,7 @@ func TestAuditOrgAnonymousObject(t *testing.T) {
 	responses["GET orgs/test-org"] = stubResponse{Body: `{"description": "an organization"}`}
 	stubGH(t, responses)
 
-	findings, changes := github.AuditOrg(t.Context(), testOrg, nil)
+	findings, changes := connect(t).AuditOrg(t.Context(), testOrg, nil)
 
 	if len(changes) != 0 {
 		t.Errorf("absent fields planned %d change(s) — a zero value leaked through as a verdict", len(changes))
@@ -471,7 +471,7 @@ func TestOrgActionsFixPreservesCompliantPolicy(t *testing.T) {
 	}
 	logPath := stubGH(t, responses)
 
-	findings, changes := github.AuditOrg(t.Context(), testOrg, nil)
+	findings, changes := connect(t).AuditOrg(t.Context(), testOrg, nil)
 
 	if finding, found := findingByCheck(findings, "org-actions-allowed"); !found || finding.Status != github.StatusOK {
 		t.Fatalf("a curated allowlist naming limen: %v (%s), want ok", finding.Status, finding.Message)
@@ -529,7 +529,7 @@ func TestOrgAllowlistNamesLimen(t *testing.T) {
 	responses["PUT orgs/test-org/actions/permissions/selected-actions"] = stubResponse{}
 	logPath := stubGH(t, responses)
 
-	findings, changes := github.AuditOrg(t.Context(), testOrg, nil)
+	findings, changes := connect(t).AuditOrg(t.Context(), testOrg, nil)
 
 	finding, _ := findingByCheck(findings, "org-actions-allowed")
 	if finding.Status != github.StatusFail ||
@@ -557,7 +557,7 @@ func TestOrgAllowlistNamesLimen(t *testing.T) {
 	}
 	stubGH(t, local)
 
-	findings, _ = github.AuditOrg(t.Context(), testOrg, nil)
+	findings, _ = connect(t).AuditOrg(t.Context(), testOrg, nil)
 
 	if finding, _ := findingByCheck(findings, "org-actions-allowed"); finding.Status != github.StatusFail {
 		t.Errorf("local_only: %v, want fail", finding.Status)
@@ -618,7 +618,7 @@ func TestAuditOrgSecurityConfigurationCreated(t *testing.T) {
 
 	logPath := stubGH(t, responses)
 
-	findings, changes := github.AuditOrg(t.Context(), testOrg, nil)
+	findings, changes := connect(t).AuditOrg(t.Context(), testOrg, nil)
 
 	finding, found := findingByCheck(findings, "org-code-security-configuration")
 	if !found || finding.Status != github.StatusFail {
@@ -675,7 +675,7 @@ func TestAuditOrgSecurityConfigurationSetNotDuplicated(t *testing.T) {
 
 	logPath := stubGH(t, responses)
 
-	_, changes := github.AuditOrg(t.Context(), testOrg, nil)
+	_, changes := connect(t).AuditOrg(t.Context(), testOrg, nil)
 
 	if err := planned(t, changes, "org-code-security-configuration").Apply(t.Context()); err != nil {
 		t.Fatalf("applying: %v", err)
@@ -700,7 +700,7 @@ func TestAuditOrgSecurityConfigurationSetNotDuplicated(t *testing.T) {
 func TestAuditOrgSecurityConfigurationOfItsOwn(t *testing.T) {
 	stubGH(t, compliantOrgResponses())
 
-	findings, changes := github.AuditOrg(t.Context(), testOrg, nil)
+	findings, changes := connect(t).AuditOrg(t.Context(), testOrg, nil)
 
 	finding, found := findingByCheck(findings, "org-code-security-configuration")
 	if !found || finding.Status != github.StatusOK {
@@ -730,7 +730,7 @@ func TestAuditOrgDependabotSecurityUpdatesFixed(t *testing.T) {
 
 	logPath := stubGH(t, responses)
 
-	findings, changes := github.AuditOrg(t.Context(), testOrg, nil)
+	findings, changes := connect(t).AuditOrg(t.Context(), testOrg, nil)
 
 	finding, found := findingByCheck(findings, "org-dependabot-security-updates")
 	if !found || finding.Status != github.StatusFail {
@@ -782,7 +782,7 @@ func TestAuditOrgDependabotSecurityUpdatesNotOurs(t *testing.T) {
 
 	stubGH(t, responses)
 
-	findings, changes := github.AuditOrg(t.Context(), testOrg, nil)
+	findings, changes := connect(t).AuditOrg(t.Context(), testOrg, nil)
 
 	finding, found := findingByCheck(findings, "org-dependabot-security-updates")
 	if !found || finding.Status != github.StatusAdvisory {
@@ -807,7 +807,7 @@ func TestAuditOrgDependabotSecurityUpdatesUnverifiable(t *testing.T) {
 
 	stubGH(t, responses)
 
-	findings, _ := github.AuditOrg(t.Context(), testOrg, nil)
+	findings, _ := connect(t).AuditOrg(t.Context(), testOrg, nil)
 
 	finding, found := findingByCheck(findings, "org-dependabot-security-updates")
 	if !found || finding.Status != github.StatusUnverifiable {
@@ -831,7 +831,7 @@ func TestFarcloserOrgNeedsNoPattern(t *testing.T) {
 	delete(responses, "GET orgs/farcloser/actions/permissions/selected-actions")
 	stubGH(t, responses)
 
-	findings, _ := github.AuditOrg(t.Context(), "farcloser", nil)
+	findings, _ := connect(t).AuditOrg(t.Context(), "farcloser", nil)
 
 	if finding, _ := findingByCheck(findings, "org-actions-allowed"); finding.Status != github.StatusOK {
 		t.Errorf("local_only in farcloser: %v (%s), want ok", finding.Status, finding.Message)
@@ -848,7 +848,7 @@ func TestOrgSecretIsAdvisory(t *testing.T) { //nolint:paralleltest // serial: se
 	}
 	stubGH(t, responses)
 
-	findings, changes := github.AuditOrg(t.Context(), testOrg, map[string]string{"org-admins": "alice is the org"})
+	findings, changes := connect(t).AuditOrg(t.Context(), testOrg, map[string]string{"org-admins": "alice is the org"})
 
 	finding, found := findingByCheck(findings, "org-actions-secrets")
 	if !found || finding.Status != github.StatusAdvisory || finding.Current != "APP_PRIVATE_KEY" {
@@ -877,7 +877,7 @@ func TestAuditOrgTokenInventoryUnreadable(t *testing.T) {
 
 	stubGH(t, responses)
 
-	findings, _ := github.AuditOrg(t.Context(), testOrg, nil)
+	findings, _ := connect(t).AuditOrg(t.Context(), testOrg, nil)
 
 	finding, found := findingByCheck(findings, "org-personal-access-tokens")
 	if !found || finding.Status != github.StatusUnverifiable {
@@ -908,7 +908,7 @@ func TestAuditOrgTokenInventoryDeclared(t *testing.T) {
 
 	reason := "read by GitHub App tokens only; audited with a personal token"
 
-	findings, _ := github.AuditOrg(t.Context(), testOrg, map[string]string{"org-personal-access-tokens": reason})
+	findings, _ := connect(t).AuditOrg(t.Context(), testOrg, map[string]string{"org-personal-access-tokens": reason})
 
 	finding, found := findingByCheck(findings, "org-personal-access-tokens")
 	if !found || finding.Status != github.StatusOK || !strings.Contains(finding.Message, reason) {
@@ -929,7 +929,7 @@ func TestAuditOrgDeclarationCoversNoOtherUnverifiable(t *testing.T) {
 
 	stubGH(t, responses)
 
-	findings, _ := github.AuditOrg(t.Context(), testOrg, map[string]string{
+	findings, _ := connect(t).AuditOrg(t.Context(), testOrg, map[string]string{
 		"org-personal-access-tokens": "declared",
 		"org-webhooks":               "declared",
 	})
