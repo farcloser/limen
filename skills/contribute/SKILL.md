@@ -180,8 +180,10 @@ git push origin claudio/<date>-<topic>               # plain git, as every comma
 gh pr create --base main --head claudio/<date>-<topic> --title "…" --body "…"
 ```
 
-Then bind the pull request in your own PR pane and own it to green. You
-never arm auto-merge: on a public repository the project manager arms it
+Then stop: you bind the pull request in no PR pane, and you never watch or
+poll GitHub for its checks or its merge. The project manager alone watches
+GitHub, and tells you when a check is red and when the pull request has
+merged. You never arm auto-merge: on a public repository the project manager arms it
 once it has matched the head against the review and confirmed green
 (below), and an approved pull request merges itself from there; a private
 repository is never armed, and the human merges by hand after approving.
@@ -218,8 +220,8 @@ bump names the version it pins, and when a later push changes what the
 pull request lands (a newer version, a narrower scope), the title and the
 body are updated with it (`gh pr edit --title … --body-file …`).
 
-The PR pane says when the checks finish; a session does not poll CI. On
-red, read the failed logs (`gh run view --job <id> --log-failed`) and sort
+The project manager says when a check is red; a session does not watch or
+poll CI. On red, read the failed logs (`gh run view --job <id> --log-failed`) and sort
 the red: one that needs a redesign goes back to step 4, a new review; an
 environmental one (a links `503`, a flake whose cause is known) is said to
 the session that reviewed the head, whose line to the project manager is

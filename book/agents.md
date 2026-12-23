@@ -82,15 +82,21 @@ branches in its own worktrees. The human's branches are the human's.
   mistake in it would cost and what it takes to verify ([who approves
   what](./review.md#who-approves-what)): what the project manager can verify itself it
   reviews itself, in the same exchange, and logs its own line.
-- **Open at the reviewed head, bind, babysit.** Push the branch, open the pull request with
-  a description drawn from the commit messages ([the shape of a pull
-  request](#the-shape-of-a-pull-request)), bind it in the session's own PR pane, and own it
-  to green. A red that needs a redesign is a new head and a new review, routed as any
-  change; an environmental red (a links `503`, a flake whose cause is known) gets a
-  `bypass-safe: <org/repo> <branch> <sha> <run URL>` line from the session that reviewed the
-  head, the project manager's own when it did, and the agent says so. The agent messages nobody about the pull request itself.
-- **The project manager keeps the queue, and arms.** It watches GitHub itself and reads
-  every session pull request's branch and head, matches them against the ledger of
+- **Open at the reviewed head, and leave the watching to the project manager.** Push the branch
+  and open the pull request with a description drawn from the commit messages ([the shape of a
+  pull request](#the-shape-of-a-pull-request)). The agent binds it in no PR pane and never
+  watches or polls GitHub for its checks or its merge: the project manager tells it when a check
+  is red and when the pull request has merged. The red is still the agent's to turn green. One
+  that needs a redesign is a new head and a new review, routed as any change; an environmental
+  red (a links `503`, a flake whose cause is known) gets a
+  `bypass-safe: <org/repo> <branch> <sha> <run URL>` line from the session that reviewed the head, the project manager's own when
+  it did, and the agent says so. The agent messages nobody about the pull request itself.
+- **The project manager keeps the queue, and arms.** It watches GitHub itself, and is the
+  one session that does: every session acts as the same account, GitHub's limits are that
+  account's, and a watcher in each session spends them until GitHub refuses the reads that
+  matter. It tells an author when a check of its pull request is red, naming the job, and
+  when the pull request has merged. It reads every session pull request's branch and head,
+  matches them against the ledger of
   `reviewed:` lines, confirms the checks, arms GitHub's auto-merge (`gh pr merge --auto
   --merge`; the author never does) and binds the pull request in its own PR pane, which is
   the human's approval queue; a head it has no line for is refused as `UNREVIEWED:` for the
