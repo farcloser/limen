@@ -14,7 +14,7 @@ default:
 
 lint: build-lint-go do::lint::default do::lint::go::default do::lint::go::deadcode
 fix: build-lint-go do::fix::default do::fix::go::default
-test: do::test::go::unit do::test::go::race do::test::go::cover test-lint-go test-lint-converge test-go-test-module
+test: do::test::go::unit do::test::go::race do::test::go::cover test-lint-go test-lint-converge test-lint-nilaway test-go-test-module
 security: do::security::default
 
 # limen-lint-go is the second binary of limen's release (see .release-go.yaml),
@@ -250,6 +250,84 @@ test-go-test-module:
         cd "$scratch"
     fi
     echo "go test module: vetted, tidy, tested, covered, built by a project recipe; a required parent refused and repaired; through a link, ok"
+
+# The `lint go nilaway` lane (.limen/just/lint-go.just), run for real. limen's
+# own code has no finding and compiles for every platform, so its lint only
+# ever takes the lane's passing branch: a scratch repository with a copy of
+# the shared recipes and a module that is clean, then holds a finding, then
+# does not compile. What it holds is the verdict: findings fail a blocking
+# module and print for an informational one, and a run that reached no
+# verdict fails both, with the platform and the status it ended with.
+test-lint-nilaway: build-lint-go
+    #!/usr/bin/env bash
+    set -euo pipefail
+    # The pins are this checkout's, wherever the lane runs from.
+    export HERMETIC_CONFIG="${HERMETIC_CONFIG:-$PWD/.hermetic/hermetic.yaml}"
+    scratch=$(mktemp -d "${TMPDIR:-/tmp}/lint-nilaway.XXXXXX")
+    out="$scratch.out"
+    # Out of the scratch before it goes: Windows does not remove a directory
+    # a process still stands in.
+    here="$PWD"
+    trap 'cd "$here" && rm -rf "$scratch" "$out"' EXIT
+    mkdir -p "$scratch/.limen/tools/nilaway"
+    cp -R .limen/just "$scratch/.limen/just"
+    cp .limen/tools/nilaway/go.mod .limen/tools/nilaway/go.sum "$scratch/.limen/tools/nilaway/"
+    cp .limen/lint-go.yaml "$scratch/.limen/"
+    cd "$scratch"
+    git init -q .
+    git config core.autocrlf false
+    printf '%s\n' 'module example.test/lib' '' 'go 1.27.0' > go.mod
+    printf '%s\n' '// Package lib is the module under test.' 'package lib' '' \
+        '// T holds a value.' 'type T struct{ V int }' '' \
+        'func get(ok bool) *T {' '	if ok {' '		return &T{}' '	}' '' '	return nil' '}' '' \
+        '// Safe reads a T when there is one.' 'func Safe() int {' '	if t := get(true); t != nil {' '		return t.V' '	}' '' '	return 0' '}' > lib.go
+    printf '%s\n' "import '.limen/just/main.just'" > .justfile
+    git add -A
+    lane() { just do lint go nilaway > "$out" 2>&1; }
+    passes() {
+        if ! lane; then
+            echo "lint go nilaway failed, want it to pass: $1" >&2
+            cat "$out" >&2
+            exit 1
+        fi
+    }
+    refused() {
+        if lane; then
+            echo "lint go nilaway passed, want it to fail: $1" >&2
+            cat "$out" >&2
+            exit 1
+        fi
+    }
+    says() {
+        if ! grep -qF -- "$1" "$out"; then
+            echo "lint go nilaway did not say \"$1\":" >&2
+            cat "$out" >&2
+            exit 1
+        fi
+    }
+    silent() {
+        if grep -qF -- "$1" "$out"; then
+            echo "lint go nilaway said \"$1\":" >&2
+            cat "$out" >&2
+            exit 1
+        fi
+    }
+    passes "a module with no finding"
+    silent "no verdict"
+    printf '%s\n' 'package lib' '' '// Unsafe reads a T that is not there.' 'func Unsafe() int { return get(false).V }' > unsafe.go
+    refused "a finding in a blocking module"
+    says "Potential nil panic"
+    silent "no verdict"
+    printf '%s\n' 'nilaway:' '  blocking: false' > .lint-go.yaml
+    passes "a finding in an informational module"
+    says "Potential nil panic"
+    says "findings above are informational"
+    silent "no verdict"
+    printf '%s\n' 'package lib' '' '// Broken does not compile.' 'func Broken() int { return undefined }' > broken.go
+    refused "a module that does not compile, informational or not"
+    says "nilaway: ., darwin/arm64: ended with status 1 and no verdict"
+    says "nilaway: ., windows/arm64: ended with status 1 and no verdict"
+    echo "lint go nilaway: clean, a finding blocking and informational, a run with no verdict refused and named, ok"
 
 # Host-side helper, not baseline: presupposes macOS, UTM and a provisioned
 # Windows VM (book/vm_testing.md). The VM mounts this repository's parent as
