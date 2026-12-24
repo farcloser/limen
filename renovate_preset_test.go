@@ -466,3 +466,68 @@ func TestRenovatePresetReadsOurPinsFromTheReleases(t *testing.T) {
 		}
 	}
 }
+
+// TestRenovatePresetProposesNothingForAMovedModule: a module of ours that
+// changed its path leaves its old one's repository where Renovate finds it,
+// and a requirement on the old path, bumped to a commit whose go.mod names
+// the new one, is a pull request go refuses for good. Each old path is
+// named, with whatever major version follows it; the path a module moved to
+// is proposed as any other of ours.
+func TestRenovatePresetProposesNothingForAMovedModule(t *testing.T) {
+	t.Parallel()
+
+	var preset struct {
+		PackageRules []limenRule `json:"packageRules"`
+	}
+
+	if err := json.Unmarshal([]byte(limen.CanonicalRenovatePreset), &preset); err != nil {
+		t.Fatal(err)
+	}
+
+	var moved []limenRule
+
+	for _, rule := range preset.PackageRules {
+		if rule.off() && len(rule.MatchManagers) == 1 && rule.MatchManagers[0] == "gomod" &&
+			len(rule.MatchFileNames) == 0 {
+			moved = append(moved, rule)
+		}
+	}
+
+	if len(moved) != 1 {
+		t.Fatalf("%d rules turn a Go module off wherever it is required, want one", len(moved))
+	}
+
+	rule := moved[0]
+
+	// Old path, and the one the module declares now.
+	for old, current := range map[string]string{
+		"github.com/forkcloser/go-upnp":   "go.farcloser.world/upnp",
+		"github.com/forkcloser/xos":       "go.farcloser.world/xos",
+		"github.com/forkcloser/erofs":     "github.com/forkcloser/go-erofs",
+		"github.com/forkcloser/vz":        "github.com/forkcloser/go-vz",
+		"github.com/forkcloser/xz":        "github.com/forkcloser/go-xz/v2",
+		"github.com/farcloser/godolint":   "github.com/forkcloser/godolint",
+		"github.com/farcloser/agar":       "github.com/mycophonic/agar",
+		"github.com/farcloser/primordium": "github.com/mycophonic/primordium",
+	} {
+		if !rule.takesName(t, old) {
+			t.Errorf("%s moved to %s and is still proposed", old, current)
+		}
+
+		if !rule.takesName(t, old+"/v2") {
+			t.Errorf("%s/v2 is still proposed: a major version is part of the old path", old)
+		}
+
+		if rule.takesName(t, current) {
+			t.Errorf("%s is where %s moved to, and nothing is proposed for it", current, old)
+		}
+
+		if rule.takesName(t, old+"-next") || rule.takesName(t, old+"/sub") {
+			t.Errorf("the entry for %s takes a module that only begins with it", old)
+		}
+	}
+
+	if len(rule.MatchDepNames) != 8 {
+		t.Errorf("the rule names %d paths, and the test knows 8: %v", len(rule.MatchDepNames), rule.MatchDepNames)
+	}
+}

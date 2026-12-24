@@ -69,6 +69,22 @@ all, and is built with it in a workspace the recipes write at run time.
 The baseline refuses `replace` by default (gomoddirectives), and `exclude` with it, being a
 replace by other means.
 
+## A module that changes its path
+
+A module of ours whose path changes (its repository renamed or moved to another
+organization, the module published under our import host) leaves every consumer requiring
+the old one. The old path's repository still answers on GitHub, where the old name
+redirects, and a module without a tag is required at a commit: Renovate proposes that
+requirement's next commit from the repository's head, whose `go.mod` now declares the new
+path, and go refuses it (`module declares its path as … but was required as …`). `go.sum`
+is never written, every lane fails, and no rebase or rerun turns that pull request green.
+
+Renovate's Go manager cannot replace one module by another, so the shared preset names each
+old path and proposes nothing for it (`.limen/renovate.json`, the moved modules rule). The
+change that moves a module adds its old path there. A consumer adopts the new path by hand,
+the requirement and every import in one pull request; until it does, its requirement stays
+where it was, and receives no fix.
+
 ## Command lines and loggers: the standard library first
 
 Two dependencies every program is tempted into are a command-line parser and a logger, and
