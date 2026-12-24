@@ -40,7 +40,10 @@ platform without a detector says so and passes), and CI's own `race` job runs it
 `cover` writes a per-function summary and an HTML report under `.build/coverage/`, gated by
 `TEST_GO_COVER_MIN` when the project sets it. `fuzz` runs every `Fuzz*` target for
 `TEST_GO_FUZZ_TIME`, ten seconds by default; the verdict is a new file under
-`testdata/fuzz/`, not the exit code, and CI's own `fuzz` job runs it on one leg. It runs
+`testdata/fuzz/`, not the exit code, and CI's own `fuzz` job runs it on one leg. That time
+is spent fuzzing: the fuzzer's minimization of an input that takes a new branch, and of a
+crasher, is bounded to a hundred executions, where its default of a minute an input outlasts
+the lane and leaves a target with seeds of a few KiB all but unfuzzed. It runs
 `TEST_GO_FUZZ_WORKERS` workers, four by default or the machine's processors when it has
 fewer, under `limen guard`, which ends any process
 of the run that holds more than `TEST_GO_FUZZ_MEMORY` MiB, 2048 by default
