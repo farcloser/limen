@@ -3,7 +3,9 @@ package limen_test
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -34,6 +36,52 @@ func FuzzHog(f *testing.F) {
 		time.Sleep(2 * time.Second)
 
 		_ = held[len(held)-1]
+	})
+}
+`
+
+// wideTarget is a fuzz target whose seed is 5 KiB and whose inputs cannot be
+// made smaller: what an input covers is read from a hash of all of it, and
+// only at the seed's length. Any other byte of an input at that length takes
+// branches no input took before, and every shorter input the fuzzer derives
+// from it takes none of them, so each attempt to minimize one runs to
+// whatever bound it was given, at a hash an attempt.
+const wideTarget = `package hog
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"testing"
+)
+
+const size = 5 << 10
+
+var taken [16]int
+
+func FuzzWide(f *testing.F) {
+	f.Add(bytes.Repeat([]byte{'a'}, size))
+	f.Fuzz(func(_ *testing.T, data []byte) {
+		sum := sha256.Sum256(data)
+		if len(data) != size {
+			return
+		}
+
+		if sum[0]&1 != 0 { taken[0]++ }
+		if sum[0]&2 != 0 { taken[1]++ }
+		if sum[0]&4 != 0 { taken[2]++ }
+		if sum[0]&8 != 0 { taken[3]++ }
+		if sum[0]&16 != 0 { taken[4]++ }
+		if sum[0]&32 != 0 { taken[5]++ }
+		if sum[0]&64 != 0 { taken[6]++ }
+		if sum[0]&128 != 0 { taken[7]++ }
+		if sum[1]&1 != 0 { taken[8]++ }
+		if sum[1]&2 != 0 { taken[9]++ }
+		if sum[1]&4 != 0 { taken[10]++ }
+		if sum[1]&8 != 0 { taken[11]++ }
+		if sum[1]&16 != 0 { taken[12]++ }
+		if sum[1]&32 != 0 { taken[13]++ }
+		if sum[1]&64 != 0 { taken[14]++ }
+		if sum[1]&128 != 0 { taken[15]++ }
 	})
 }
 `
@@ -137,6 +185,49 @@ func TestFuzzEndsAWorkerPastItsMemoryAndKeepsItsInput(t *testing.T) {
 
 	if !strings.Contains(string(input), `[]byte("x`) {
 		t.Errorf("the input kept is not one that made the worker hold memory:\n%s", input)
+	}
+}
+
+// TestFuzzSpendsItsTimeFuzzing: the time the lane gives a target goes to
+// running it on new inputs, whatever its seeds weigh. The fuzzer minimizes
+// each input that takes a new branch before it goes on, for a minute an input
+// unless told otherwise: longer than the lane lasts, so a target with a seed
+// of a few KiB ran its seeds, a handful of inputs, and passed.
+func TestFuzzSpendsItsTimeFuzzing(t *testing.T) {
+	t.Parallel()
+	requireGuard(t)
+
+	dev := filepath.Join(t.TempDir(), "limen-dev")
+	run(t, ".", nil, "go", "build", "-o", dev, "./cmd/limen")
+
+	repo := fuzzRepo(t, wideTarget)
+
+	out, err := command(t, repo, []string{
+		"LIMEN_BIN=" + dev,
+		"TEST_GO_FUZZ_WORKERS=2",
+		"TEST_GO_FUZZ_TIME=10s",
+	}, "just", "do", "test", "go", "fuzz").CombinedOutput()
+	if err != nil {
+		t.Fatalf("the lane failed on a target with no defect: %v\n%s", err, out)
+	}
+
+	// The fuzzer's own count, as it reports it every few seconds and at the
+	// end: the last is the run's.
+	counts := regexp.MustCompile(`execs: (\d+) `).FindAllStringSubmatch(string(out), -1)
+	if len(counts) == 0 {
+		t.Fatalf("the fuzzer reported no count of executions:\n%s", out)
+	}
+
+	executions, err := strconv.Atoi(counts[len(counts)-1][1])
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// A worker runs the target tens of thousands of times a second; one
+	// stalled in minimization from its first new branch runs it a few dozen
+	// times in all.
+	if executions < 10_000 {
+		t.Errorf("the lane ran the target %d times in 10s with 2 workers:\n%s", executions, out)
 	}
 }
 
