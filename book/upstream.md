@@ -62,7 +62,8 @@ seconds to minutes at a time. A connection that fails is final too, whatever the
 say: three hosts one runner could not reach failed a run in five seconds.
 
 **Workaround.** The `links` recipe (`.limen/just/security.just`) runs a second pass over the
-links that got no answer (a `5xx`, a failed connection, a timeout), once, a minute later,
+links that got no answer (a `5xx`, a failed connection, a timeout, a `429` past lychee's
+own retries), once, a minute later,
 when no failure of the run is a verdict; what still gets no answer is a finding, since a
 host still down after a minute may be gone, held as
 [link checking](./mandatory-files.md#link-checking--limenlycheetoml) says. github.com's blob
