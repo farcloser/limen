@@ -63,9 +63,10 @@ func liftRecipe(t *testing.T, module, header string) string {
 	return script
 }
 
-// linkServer answers by path: /ok 200, /gone 404, /down 503, /flaky 503 then
-// 200 from the second request on, /turns 503 then 404; /hang takes the
-// request and never answers it.
+// linkServer answers by path: /ok 200, /gone 404, /down 503, /busy 429,
+// /flaky 503 then 200 from the second request on, /turns 503 then 404,
+// /eases 429 three times then 200; /hang takes the request and never
+// answers it.
 func linkServer(t *testing.T) string {
 	t.Helper()
 
@@ -97,6 +98,8 @@ func linkServer(t *testing.T) string {
 			status = http.StatusNotFound
 		case r.URL.Path == "/down", r.URL.Path == "/flaky" && count == 1, r.URL.Path == "/turns":
 			status = http.StatusServiceUnavailable
+		case r.URL.Path == "/busy", r.URL.Path == "/eases" && count <= 3:
+			status = http.StatusTooManyRequests
 		}
 
 		w.WriteHeader(status)
@@ -250,6 +253,11 @@ const (
 	notHeld   = "not held: "
 	// A pass that gives up on a link after two seconds, once.
 	shortTimeout = "hidden = true\nmax_retries = 0\ntimeout = 2\n"
+	// A pass that asks once: lychee's own retries of a 429 are not the
+	// recipe's second pass.
+	noRetry = "hidden = true\nmax_retries = 0\n"
+	// A pass that asks twice, a second apart.
+	oneRetry = "hidden = true\nmax_retries = 1\nretry_wait_time = 1\n"
 )
 
 // verdictCases: a host's answer and a missing file fail at once; a link with
@@ -275,6 +283,21 @@ func verdictCases() []linksCase {
 		{
 			name: "a 503 twice, a link the base holds", before: page("%s/down"),
 			base: sinceBase, waits: 1, says: notHeld,
+		},
+		{name: "a 429 twice, no base", config: noRetry, before: page("%s/busy"), fails: true, waits: 1},
+		{
+			name: "a 429 twice, a link the base holds", config: noRetry, before: page("%s/busy"),
+			base: sinceBase, waits: 1, says: notHeld,
+		},
+		{
+			name: "a 429 twice, a link the change adds", config: noRetry, before: page("%s/ok"),
+			after: page("%s/ok", "%s/busy"), base: sinceBase, fails: true, waits: 1,
+		},
+		// The first pass asks twice, the second once: the third request is
+		// the last, and the fourth would have answered.
+		{
+			name: "the second pass asks once, whatever lychee retries", config: oneRetry,
+			before: page("%s/eases"), fails: true, waits: 1,
 		},
 		{
 			name: "a refused connection twice, a link the change adds", before: page("%s/ok"),

@@ -542,8 +542,11 @@ Both configs are passed explicitly: any `--config` disables lychee's discovery o
 
 **A failure is a verdict or it is none.** A verdict is the host's own answer (a `404`, a
 `410`) or a file the tree lacks, and fails the lane at once. A link that got no answer (a
-refused or cut connection, a timeout, a `5xx`) says the host was not there that minute: when
-no failure of the run is a verdict, those links are asked again once, a minute later
+refused or cut connection, a timeout, a `5xx`, a `429` that outlasts lychee's retries) says
+the host was not there that minute, or would not serve this caller; a `429` is about who
+asks, never about the page. When
+no failure of the run is a verdict, those links are asked again once, a minute later, with
+none of lychee's own retries, which the first pass spent
 ([known upstream bugs](./upstream.md)). What still gets no answer is held by the default
 branch's own runs, the daily one included, which is where a host that is gone for good is
 found. A pull request is held to the links it adds: the security workflow hands the recipe
