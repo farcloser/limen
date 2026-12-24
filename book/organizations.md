@@ -174,12 +174,13 @@ request is in step 7.
    next.
 
 10. **limen's Renovate preset learns the name.** The shared preset names our organizations
-    in four rules of `.limen/renovate.json`: the one that proposes an own release as soon as
-    it exists, the two that keep own releases out of the third-party groups, and the one
-    that reads a fork's rebuild tag. An organization missing from them has its releases held
-    for the cooldown in every repository that consumes them, grouped with third parties, and
-    a rebuild tag of its own never proposed. One change in limen, and the release that
-    carries it.
+    in five rules of `.limen/renovate.json`: the one that proposes an own release as soon as
+    it exists, the two that keep own releases out of the third-party groups, the one
+    that reads a fork's rebuild tag, and the one that reads our pins against the releases
+    alone. An organization missing from them has its releases held
+    for the cooldown in every repository that consumes them, grouped with third parties,
+    a rebuild tag of its own never proposed, and a pin proposed from a tag whose release
+    never came out. One change in limen, and the release that carries it.
 
 11. **Repositories.** A new one is created as [any repository is](./github.md#creating-a-repository).
     One that exists elsewhere is transferred, which is the next section.

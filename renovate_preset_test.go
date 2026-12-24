@@ -361,3 +361,173 @@ func TestRenovatePresetMovesLimenFromOneList(t *testing.T) {
 		)
 	}
 }
+
+// takesName reads a rule's matchDepNames as Renovate does: an entry is a
+// name or a regular expression between slashes, a leading bang negates it,
+// and a name is taken when one of the positive entries matches it and none
+// of the negated ones does.
+func (r limenRule) takesName(t *testing.T, name string) bool {
+	t.Helper()
+
+	taken := false
+
+	for _, entry := range r.MatchDepNames {
+		pattern, negated := strings.CutPrefix(entry, "!")
+
+		matched := pattern == name
+		if strings.HasPrefix(pattern, "/") && strings.HasSuffix(pattern, "/") {
+			matched = regexp.MustCompile(pattern[1 : len(pattern)-1]).MatchString(name)
+		}
+
+		switch {
+		case matched && negated:
+			return false
+		case matched:
+			taken = true
+		}
+	}
+
+	return taken
+}
+
+// off reports whether the rule turns proposals off.
+func (r limenRule) off() bool {
+	return r.Enabled != nil && !*r.Enabled
+}
+
+// TestRenovatePresetReadsOurPinsFromTheReleases: a hermetic pin is read
+// against a package's releases and against its tags. A package of ours
+// publishes its files in a release, so a tag whose release never came out
+// has nothing to fetch, and a pin proposed from it fails every lane: our
+// pins are read against the releases alone. limen stays on its tags, where
+// the test above holds it; a third party's pin keeps both readings.
+func TestRenovatePresetReadsOurPinsFromTheReleases(t *testing.T) {
+	t.Parallel()
+
+	var preset struct {
+		PackageRules []limenRule `json:"packageRules"`
+	}
+
+	if err := json.Unmarshal([]byte(limen.CanonicalRenovatePreset), &preset); err != nil {
+		t.Fatal(err)
+	}
+
+	var tagsOff []limenRule
+
+	for _, rule := range preset.PackageRules {
+		if rule.off() && len(rule.MatchManagers) == 1 && rule.MatchManagers[0] == "custom.regex" &&
+			len(rule.MatchDatasources) == 1 && rule.MatchDatasources[0] == "github-tags" {
+			tagsOff = append(tagsOff, rule)
+		}
+	}
+
+	if len(tagsOff) != 1 {
+		t.Fatalf("%d rules turn a pin's reading against the tags off, want one", len(tagsOff))
+	}
+
+	rule := tagsOff[0]
+
+	// The two files the pins live in, and no other: a repository's own
+	// manager over another file reads what it says it reads.
+	if len(rule.MatchFileNames) != 2 || rule.MatchFileNames[0] != ".hermetic/hermetic.yaml" ||
+		rule.MatchFileNames[1] != ".limen/hermetic.yaml" {
+		t.Errorf("the rule takes the files %v, not the two that hold the pins", rule.MatchFileNames)
+	}
+
+	// The organizations are the ones the at-once rule names: one missing
+	// here keeps a reading the others lost.
+	organizations := regexp.MustCompile(`\(corecloser\|[a-z|]+\)`)
+
+	for _, other := range preset.PackageRules {
+		if other.MinimumReleaseAge != "0 days" || len(other.MatchDepNames) != 1 ||
+			!strings.Contains(other.MatchDepNames[0], "forkcloser|") {
+			continue
+		}
+
+		if want := organizations.FindString(other.MatchDepNames[0]); want == "" ||
+			len(rule.MatchDepNames) == 0 || organizations.FindString(rule.MatchDepNames[0]) != want {
+			t.Errorf("the rule names %v, not the organizations %s", rule.MatchDepNames, want)
+		}
+	}
+
+	for name, want := range map[string]bool{
+		"packcloser/testbin":  true,
+		"packcloser/curl":     true,
+		"forkcloser/taciturn": true,
+		"corecloser/go-toml":  true,
+		"farcloser/limen":     false,
+		"casey/just":          false,
+		"cli/cli":             false,
+		// An owner that only begins as one of ours.
+		"packcloser-labs/tool": false,
+	} {
+		if got := rule.takesName(t, name); got != want {
+			t.Errorf("%s: its reading against the tags is off: %t, want %t", name, got, want)
+		}
+	}
+}
+
+// TestRenovatePresetProposesNothingForAMovedModule: a module of ours that
+// changed its path leaves its old one's repository where Renovate finds it,
+// and a requirement on the old path, bumped to a commit whose go.mod names
+// the new one, is a pull request go refuses for good. Each old path is
+// named, with whatever major version follows it; the path a module moved to
+// is proposed as any other of ours.
+func TestRenovatePresetProposesNothingForAMovedModule(t *testing.T) {
+	t.Parallel()
+
+	var preset struct {
+		PackageRules []limenRule `json:"packageRules"`
+	}
+
+	if err := json.Unmarshal([]byte(limen.CanonicalRenovatePreset), &preset); err != nil {
+		t.Fatal(err)
+	}
+
+	var moved []limenRule
+
+	for _, rule := range preset.PackageRules {
+		if rule.off() && len(rule.MatchManagers) == 1 && rule.MatchManagers[0] == "gomod" &&
+			len(rule.MatchFileNames) == 0 {
+			moved = append(moved, rule)
+		}
+	}
+
+	if len(moved) != 1 {
+		t.Fatalf("%d rules turn a Go module off wherever it is required, want one", len(moved))
+	}
+
+	rule := moved[0]
+
+	// Old path, and the one the module declares now.
+	for old, current := range map[string]string{
+		"github.com/forkcloser/go-upnp":   "go.farcloser.world/upnp",
+		"github.com/forkcloser/xos":       "go.farcloser.world/xos",
+		"github.com/forkcloser/erofs":     "github.com/forkcloser/go-erofs",
+		"github.com/forkcloser/vz":        "github.com/forkcloser/go-vz",
+		"github.com/forkcloser/xz":        "github.com/forkcloser/go-xz/v2",
+		"github.com/farcloser/godolint":   "github.com/forkcloser/godolint",
+		"github.com/farcloser/agar":       "github.com/mycophonic/agar",
+		"github.com/farcloser/primordium": "github.com/mycophonic/primordium",
+	} {
+		if !rule.takesName(t, old) {
+			t.Errorf("%s moved to %s and is still proposed", old, current)
+		}
+
+		if !rule.takesName(t, old+"/v2") {
+			t.Errorf("%s/v2 is still proposed: a major version is part of the old path", old)
+		}
+
+		if rule.takesName(t, current) {
+			t.Errorf("%s is where %s moved to, and nothing is proposed for it", current, old)
+		}
+
+		if rule.takesName(t, old+"-next") || rule.takesName(t, old+"/sub") {
+			t.Errorf("the entry for %s takes a module that only begins with it", old)
+		}
+	}
+
+	if len(rule.MatchDepNames) != 8 {
+		t.Errorf("the rule names %d paths, and the test knows 8: %v", len(rule.MatchDepNames), rule.MatchDepNames)
+	}
+}
