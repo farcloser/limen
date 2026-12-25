@@ -62,7 +62,7 @@ would fail the old commits with the new ones. Neither command deletes a line, ea
 twice changes nothing, and the file is rewritten sorted, so the two in either order give
 the same file. A time is UTC and ends in `Z`: without it `ssh-keygen` reads the time in the
 zone of whoever verifies
-([ALLOWED SIGNERS](https://man7.org/linux/man-pages/man1/ssh-keygen.1.html#ALLOWED_SIGNERS)),
+([ALLOWED SIGNERS](https://man.openbsd.org/ssh-keygen.1#ALLOWED_SIGNERS)),
 and one file would mean two windows on two machines, so the commands refuse it. The
 fingerprint is the one `ssh-keygen -l -f <public-key-file>` prints.
 
