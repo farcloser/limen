@@ -165,6 +165,10 @@ func TestParseKeysRefuses(t *testing.T) {
 		"empty":        {"", openpgp.ErrArmor},
 		"not a key":    {"-----BEGIN PGP SIGNATURE-----\n\nAAAA\n-----END PGP SIGNATURE-----\n", openpgp.ErrArmor},
 		"garbage body": {strings.Replace(block, "\n\n", "\n\n////", 1), openpgp.ErrArmor},
+		// A v4 EdDSA key packet that ends on the curve OID's length octet,
+		// as the last packet of the block and with a user ID after it.
+		"EdDSA key cut in its curve":             {keyBlock("xgcEAAAAABYJ"), openpgp.ErrPacket},
+		"EdDSA key cut in its curve, then a UID": {keyBlock("xgcEAAAAABYJzQR1c2Vy"), openpgp.ErrPacket},
 	}
 
 	for name, testCase := range cases {
@@ -177,6 +181,11 @@ func TestParseKeysRefuses(t *testing.T) {
 			}
 		})
 	}
+}
+
+// keyBlock is an armored public key block around packets already in base64.
+func keyBlock(packets string) string {
+	return "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\n" + packets + "\n-----END PGP PUBLIC KEY BLOCK-----\n"
 }
 
 // signed is a fresh RSA signer, its clearsigned text, and its key.

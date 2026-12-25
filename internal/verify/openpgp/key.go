@@ -155,12 +155,18 @@ func parseRSA(material []byte) (*rsa.PublicKey, error) {
 // parseEd25519 reads an EdDSA public key: the curve's OID with a leading
 // length octet, then the key as one integer with a 0x40 prefix octet.
 func parseEd25519(material []byte) (ed25519.PublicKey, error) {
-	if len(material) == 0 || int(material[0]) != len(ed25519OID) ||
-		!bytes.Equal(material[1:1+len(ed25519OID)], ed25519OID) {
+	// By length, not by capacity: the material is a slice of the whole key
+	// block, and past its end are the next packet's octets.
+	if len(material) == 0 || len(material) < 1+int(material[0]) {
+		return nil, fmt.Errorf("%w: truncated EdDSA key", ErrPacket)
+	}
+
+	oid, rest := material[1:1+int(material[0])], material[1+int(material[0]):]
+	if !bytes.Equal(oid, ed25519OID) {
 		return nil, fmt.Errorf("%w: EdDSA curve other than Ed25519", ErrUnsupported)
 	}
 
-	point, _, err := readMPI(material[1+len(ed25519OID):])
+	point, _, err := readMPI(rest)
 	if err != nil {
 		return nil, err
 	}
