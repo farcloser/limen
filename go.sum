@@ -1,5 +1,5 @@
-go.farcloser.world/filesystem v0.1.0 h1:ZoG7Z6DYrd+8Mgcyrtet/7JT19x1511sgwJUnJ4DpLI=
-go.farcloser.world/filesystem v0.1.0/go.mod h1:15rVO8DumlyxFZ/Ui+QPokvfZYmRcFiI+zNyX6pvWwU=
+go.farcloser.world/filesystem v0.2.0 h1:c2fr+uOnbPn/F7VX/3KqY3oA02dSn7ji6Wo0BUZWISg=
+go.farcloser.world/filesystem v0.2.0/go.mod h1:15rVO8DumlyxFZ/Ui+QPokvfZYmRcFiI+zNyX6pvWwU=
 go.farcloser.world/fragglerock v0.1.0 h1:0oFqnWIodZE5sTr8pyreegpkZ18FXB5Se3nSYDVh+xw=
 go.farcloser.world/fragglerock v0.1.0/go.mod h1:TqQOT5sANcra4UWe7Jmu812SLJT+Pe1dHv1xuL5NdHI=
 go.farcloser.world/xhttp v0.1.0 h1:qEFRFbk/RVsUBxi0oXsLgl8DazWQH0wdnuF8LWjQdRE=
