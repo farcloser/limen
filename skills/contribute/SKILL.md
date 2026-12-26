@@ -17,8 +17,19 @@ git -C <clone> fetch --prune origin   # plain git, every command (step 2.1); the
 git -C <clone> remote set-head origin --auto   # origin/HEAD is the remote's default branch, read from it, never assumed by name
 git -C <clone> worktree add --no-track -b claudio/$(date +%Y%m%d)-<topic> .claude/worktrees/<date>-<topic> origin/HEAD
 test -d <clone>/.claude/worktrees/<date>-<topic>   # its own command, before anything else runs
-cd <clone>/.claude/worktrees/<date>-<topic> && hermetic policy allow .hermetic/policy.yaml && env ${LIMEN_AGENT_HOME:+HOME="$LIMEN_AGENT_HOME"} hermetic install
+( cd <clone>/.claude/worktrees/<date>-<topic> && hermetic policy allow .hermetic/policy.yaml && env ${LIMEN_AGENT_HOME:+HOME="$LIMEN_AGENT_HOME"} hermetic install )   # in a subshell: no command ends inside a clone or a worktree
 ```
+
+**No command ends inside a clone or a worktree.** A command that needs a
+directory changes to it in a subshell, `( cd <absolute path> && … )`, or names
+it (`git -C`). Claude Code keeps the shell's directory from one command to the
+next, and rebuilds a session's sandbox at moments the session does not choose
+(a change of the settings, a change of its folders, a session start), from
+where the shell stands at that instant. Standing in a clone or a worktree
+then, the session loses the write to that repository's `.git/worktrees`, and
+`git worktree add` fails there (`could not create directory of
+'.git/worktrees/<name>': Operation not permitted`) wherever the shell goes
+afterwards, until the next rebuild.
 
 One topic per branch and per pull request. The bot's login is the branch
 prefix, the day it was cut comes next (`claudio/20260906-<topic>`), so a
@@ -74,14 +85,13 @@ from it. Sloppy trailers have been caught by the human before; the steps below
 are what prevents it.
 
 1. **Every git command is plain `git`, and names the tree**: `git -C <absolute
-   worktree path> …`, or `cd <absolute path> && git …` in the same command. The
+   worktree path> …`, or `( cd <absolute path> && git … )`, a subshell (step 1). The
    rig configures a session's git and ssh (AGENTS.md), so `git fetch|push|pull …`
    reach GitHub as the bot as they are; a network command that fails is broken
    tooling, reported, never worked around with an option of your own (an extra
    `-c` would also take `git push --force-with-lease` out of the allow rule). Never
-   rely on the shell's current directory — it resets between commands, and a
-   worktree cut from the wrong clone once pushed a branch with no shared
-   history to another repository.
+   rely on the shell's current directory: a worktree cut from the wrong clone
+   once pushed a branch with no shared history to another repository.
 2. **Write the subject, the body and the co-author trailer; let `-s` add the
    sign-off.** Subject line, blank line, the reasoning in prose (the defect, the
    mechanism, the trade-off, in the code's terms, for a reader who has the
