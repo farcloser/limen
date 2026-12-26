@@ -41,6 +41,10 @@ const (
 	toolsLimenHeader   = "[tools.limen]"
 	toolsGoHeader      = "[tools.go]"
 	toolsVersionKey    = "version"
+
+	// The line of limen's own manifest below which the tools are limen's
+	// alone: a seeded manifest ends before it.
+	toolsOwnMarker = "# limen's own, below: a repository's seeded manifest ends above this line."
 )
 
 // checkTools verifies the four files and the two things the project's manifest
@@ -277,10 +281,11 @@ func lastLine(output string) string {
 }
 
 // seededToolsManifest is the manifest a repository without one starts from:
-// limen's own, with the canonical set included frozen, since it is limen's
-// to resolve and no other repository's, and with limen pinned at the running
-// version when it is a release. A development build has no release to pin
-// and keeps the version limen's own tree pins.
+// limen's own down to the tools that are limen's alone, with the canonical
+// set included frozen, since it is limen's to resolve and no other
+// repository's, and with limen pinned at the running version when it is a
+// release. A development build has no release to pin and keeps the version
+// limen's own tree pins.
 func seededToolsManifest(selfVersion string) (seed, message string) {
 	// The manifest says a version as hermetic reads it, without the tag's v.
 	pinned := strings.TrimPrefix(selfVersion, "v")
@@ -289,7 +294,10 @@ func seededToolsManifest(selfVersion string) (seed, message string) {
 
 	table := ""
 
-	for raw := range strings.SplitSeq(limen.CanonicalProjectTools, "\n") {
+	shared, _, _ := strings.Cut(limen.CanonicalProjectTools, toolsOwnMarker+"\n")
+	shared = strings.TrimRight(shared, "\n") + "\n"
+
+	for raw := range strings.SplitSeq(shared, "\n") {
 		line := strings.TrimSpace(raw)
 
 		if strings.HasPrefix(line, "[") {

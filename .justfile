@@ -247,6 +247,70 @@ test-go-test-module:
     fi
     echo "go test module: vetted, tidy, tested, covered, built by a project recipe; a required parent refused and repaired; through a link, ok"
 
+# The Rust lanes (.limen/just/*-rust.just, rust_env in lib.just), run for
+# real. limen has no crate, so nothing else in this repository runs them: a
+# scratch repository with a copy of the shared recipes and the crate of
+# testdata/rust-lanes, whose build script makes every lane link a host build,
+# on every platform CI runs. Not one of `test`: a lane fetches the toolchain
+# rust-toolchain.toml pins on its first run, and the scratch is always one.
+test-rust-lanes:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    scratch=$(mktemp -d "${TMPDIR:-/tmp}/rust-lanes.XXXXXX")
+    out="$scratch.out"
+    # Out of the scratch before it goes: Windows does not remove a directory
+    # a process still stands in.
+    here="$PWD"
+    trap 'cd "$here" && rm -rf "$scratch" "$out"' EXIT
+    mkdir -p "$scratch/.limen"
+    cp -R .limen/just "$scratch/.limen/just"
+    cp -R testdata/rust-lanes/. "$scratch/"
+    cd "$scratch"
+    printf '%s\n' "import '.limen/just/main.just'" > .justfile
+    passes() {
+        if ! "${@:2}" > "$out" 2>&1; then
+            echo "failed, want it to pass: $1" >&2
+            cat "$out" >&2
+            exit 1
+        fi
+    }
+    prints_two() {
+        if [ "$("$2")" != 2 ]; then
+            echo "does not run, or does not print 2: $1" >&2
+            exit 1
+        fi
+    }
+    # The host's triple as the lanes set it: the GNU ones on Windows.
+    case "{{ os() }}/{{ arch() }}" in
+        macos/aarch64) host=aarch64-apple-darwin ;;
+        linux/x86_64) host=x86_64-unknown-linux-gnu ;;
+        linux/aarch64) host=aarch64-unknown-linux-gnu ;;
+        windows/x86_64) host=x86_64-pc-windows-gnu ;;
+        windows/aarch64) host=aarch64-pc-windows-gnullvm ;;
+        *)
+            echo "no host triple known for {{ os() }}/{{ arch() }}" >&2
+            exit 1
+            ;;
+    esac
+    exe=""
+    if [ "{{ os() }}" = windows ]; then
+        exe=.exe
+    fi
+    passes "the tests, behind a build script" just do test rust
+    passes "fmt and clippy" just do lint rust
+    passes "the release binaries for this host" just do build rust
+    prints_two "the host's release binary" "target/release/fixture$exe"
+    # The host's own triple is the one whose build script takes its linker
+    # from cargo's [host] table; the other is a product zig alone can link.
+    passes "the cross build, for the host's own triple and for another" \
+        just do build rust targets "$host" x86_64-unknown-linux-musl
+    prints_two "the cross-built binary for the host's own triple" "target/$host/release/fixture$exe"
+    if [ ! -f target/x86_64-unknown-linux-musl/release/fixture ]; then
+        echo "the cross build left no binary for x86_64-unknown-linux-musl" >&2
+        exit 1
+    fi
+    echo "rust lanes: tested, linted, built for the host, cross-built for $host and x86_64-unknown-linux-musl, ok"
+
 # The `lint go nilaway` lane (.limen/just/lint-go.just), run for real. limen's
 # own code has no finding and compiles for every platform, so its lint only
 # ever takes the lane's passing branch: a scratch repository with a copy of

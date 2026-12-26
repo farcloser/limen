@@ -53,3 +53,52 @@ unpack = "zip"
 exclude = { "darwin/arm64" = "signed: go", "linux/amd64" = "signed: go", "linux/arm64" = "signed: go" }
 provides = { go = "go/bin/go.exe", gofmt = "go/bin/gofmt.exe" }
 opt-out.authenticity = "Go publishes no signature for its Windows files"
+
+# limen's own, below: a repository's seeded manifest ends above this line.
+
+# What the Rust lanes run, for the test that runs them on a scratch crate
+# (test-rust-lanes in .justfile): a Rust repository pins the three itself
+# (book/rust.md).
+[tools.zig]
+source = "https://ziglang.org/download/{version}/zig-{arch}-{os}-{version}.{ext}"
+version = "0.15.2"
+versions = { github-tags = "ziglang/zig" }
+ext = { default = "tar.xz", windows = "zip" }
+provides = { zig = "zig-{arch}-{os}-{version}/zig{exe}" }
+names.os = { darwin = "macos" }
+names.arch = { amd64 = "x86_64", arm64 = "aarch64" }
+
+[tools.zig.authenticity.minisign]
+signature = "{url}.minisig"
+key = "RWSGOq2NVecA2UPNdBUZykf1CCb147pkmdtYxgb3Ti+JO/wCYvhbAb/U"
+
+[tools.cargo-zigbuild]
+source = "https://github.com/rust-cross/cargo-zigbuild/releases/download/{tag}/cargo-zigbuild-{arch}-{os}.{ext}"
+version = "0.25.1"
+tag = "v{version}"
+ext = { default = "tar.xz", windows = "zip" }
+provides = { cargo-zigbuild = "cargo-zigbuild-{arch}-{os}/cargo-zigbuild{exe}" }
+names.os = { darwin = "apple-darwin", linux = "unknown-linux-musl", windows = "pc-windows-msvc" }
+names.arch = { amd64 = "x86_64", arm64 = "aarch64" }
+opt-out.authenticity = "cargo-zigbuild publishes checksums and no signature"
+
+[tools.cargo-zigbuild.platform."linux/arm64"]
+source = "https://github.com/rust-cross/cargo-zigbuild/releases/download/{tag}/cargo-zigbuild-aarch64-unknown-linux-gnu.tar.xz"
+unpack = "tar.xz"
+provides = { cargo-zigbuild = "cargo-zigbuild-aarch64-unknown-linux-gnu/cargo-zigbuild" }
+
+[tools.cargo-zigbuild.platform."windows/amd64"]
+provides = { cargo-zigbuild = "cargo-zigbuild.exe" }
+
+[tools.cargo-zigbuild.platform."windows/arm64"]
+provides = { cargo-zigbuild = "cargo-zigbuild.exe" }
+
+[tools.rustup]
+source = "https://static.rust-lang.org/rustup/archive/{version}/{arch}-{os}/rustup-init{exe}"
+version = "1.29.4"
+versions = { github-tags = "rust-lang/rustup" }
+unpack = "none"
+provides = { rustup-init = "rustup-init{exe}" }
+names.os = { darwin = "apple-darwin", linux = "unknown-linux-gnu", windows = "pc-windows-msvc" }
+names.arch = { amd64 = "x86_64", arm64 = "aarch64" }
+opt-out.authenticity = "rustup publishes a checksum beside the file and no signature"
