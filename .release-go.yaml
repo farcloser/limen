@@ -43,11 +43,23 @@ builds:
     flags:
       - -trimpath
     buildmode: pie
-    # No-ops under CGO_ENABLED=0 (pure Go already) — stated for parity with
-    # the just builder, where they keep DNS and user lookups out of libc.
-    tags:
-      - netgo
-      - osusergo
+    # netgo and osusergo on the Linux targets alone, as the just builder has
+    # them. Not for every target: on darwin and windows Go asks the system's
+    # resolver even with cgo off, and netgo takes that away (a name only the
+    # system resolves, a VPN's among them, is not found); osusergo leaves
+    # user lookups with /etc/passwd alone, where macOS keeps no person's
+    # account.
+    overrides:
+      - goos: linux
+        goarch: amd64
+        tags:
+          - netgo
+          - osusergo
+      - goos: linux
+        goarch: arm64
+        tags:
+          - netgo
+          - osusergo
     # The toolpins stamp marks a binary built here: only it reads the go.mod
     # copies the before hook embedded, so a development build made after a
     # local dry run, which leaves the copies in place, embeds them unread.
@@ -80,9 +92,17 @@ builds:
     flags:
       - -trimpath
     buildmode: pie
-    tags:
-      - netgo
-      - osusergo
+    overrides:
+      - goos: linux
+        goarch: amd64
+        tags:
+          - netgo
+          - osusergo
+      - goos: linux
+        goarch: arm64
+        tags:
+          - netgo
+          - osusergo
     ldflags:
       - -s -w
     targets:
