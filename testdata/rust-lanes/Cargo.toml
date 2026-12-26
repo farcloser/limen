@@ -1,0 +1,8 @@
+# The crate test-rust-lanes (.justfile) runs the Rust lanes on. Its build
+# script is the point: the smallest thing that makes a host build link.
+[package]
+name = "fixture"
+version = "0.1.0"
+edition = "2021"
+build = "build.rs"
+publish = false
