@@ -164,13 +164,21 @@ func declaredUnshipped(root string) []string {
 // finding names it, never silently passed. The one flow form it does read is
 // `unshipped: [./cmd/a, ./cmd/b]`, the shape a one-line declaration takes.
 
+// yamlLineFeeds turns every line break of YAML into a line feed. The reader
+// goreleaser uses ends a line at a bare CR, at U+0085, U+2028 and U+2029
+// too: split at the line feed alone, a line of this reader holds several of
+// goreleaser's, a second build among them.
+func yamlLineFeeds(data string) string {
+	return strings.NewReplacer("\r\n", "\n", "\r", "\n", "\u0085", "\n", "\u2028", "\n", "\u2029", "\n").Replace(data)
+}
+
 // yamlLines is data's lines with trailing space dropped, less the blank ones
 // and the comments.
 func yamlLines(data []byte) []string {
 	var lines []string
 
-	for raw := range strings.SplitSeq(string(data), "\n") {
-		line := strings.TrimRight(raw, " \t\r")
+	for raw := range strings.SplitSeq(yamlLineFeeds(string(data)), "\n") {
+		line := strings.TrimRight(raw, " \t")
 		if trimmed := strings.TrimSpace(line); trimmed != "" && !strings.HasPrefix(trimmed, "#") {
 			lines = append(lines, line)
 		}

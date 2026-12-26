@@ -592,6 +592,10 @@ func checkWorkflows(root string, policy Policy) Finding {
 		return *f
 	}
 
+	if f := checkReleaseTags(root, rule); f != nil {
+		return *f
+	}
+
 	if exists(filepath.Join(root, releaseGoFile)) &&
 		!exists(filepath.Join(root, filepath.FromSlash(pathWorkflowRelease))) {
 		return fail(
