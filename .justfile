@@ -14,7 +14,7 @@ default:
 
 lint: build-lint-go do::lint::default do::lint::go::default do::lint::go::deadcode
 fix: build-lint-go do::fix::default do::fix::go::default
-test: do::test::go::unit do::test::go::race do::test::go::cover test-lint-go test-lint-converge test-lint-nilaway test-go-test-module
+test: do::test::go::unit do::test::go::race do::test::go::cover test-lint-go test-lint-converge test-lint-nilaway test-go-test-module test-release-tags-reader
 security: do::security::default
 
 # limen-lint-go is the second binary of limen's release (see .release-go.yaml),
@@ -149,6 +149,35 @@ test-lint-converge:
     printf '.github/\n' > .converge
     refused "a directory that is GitHub's" "is not a path a derived file may have"
     echo "lint converge: in sync, stale and restored, undeclared, misspelled; a directory changed, short, long and restored, ok"
+
+# The release-tags rule (internal/rules/releasetags.go) knows an anchor or an
+# alias by the name goreleaser's YAML reader scans: letters, digits, `_` and
+# `-`. A goreleaser whose reader takes more in a name builds what the rule
+# passes, so this fails at the bump that brings one: the pinned goreleaser
+# must accept a plain name, the control, and refuse one with a dot in it.
+test-release-tags-reader:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    scratch=$(mktemp -d "${TMPDIR:-/tmp}/release-tags-reader.XXXXXX")
+    trap 'rm -rf "$scratch"' EXIT
+    config() { printf '%s\n' 'version: 2' 'builds:' '  - main: .' '    goos: [linux]' "    tags: &$1 [netgo]" > "$scratch/$1.yaml"; }
+    config t
+    config t.x
+    if ! goreleaser check --config "$scratch/t.yaml" > "$scratch/out" 2>&1; then
+        echo "goreleaser refuses an anchor named t, want it accepted" >&2
+        cat "$scratch/out" >&2
+        exit 1
+    fi
+    if goreleaser check --config "$scratch/t.x.yaml" > "$scratch/out" 2>&1; then
+        echo "goreleaser accepts an anchor named t.x: the rule's pattern (indirection, internal/rules/releasetags.go) must take the names this reader takes" >&2
+        exit 1
+    fi
+    if ! grep -q 'did not find expected alphabetic or numeric character' "$scratch/out"; then
+        echo "goreleaser refuses an anchor named t.x for another reason than its name" >&2
+        cat "$scratch/out" >&2
+        exit 1
+    fi
+    echo "release tags reader: an anchor's name is letters, digits, _ and -, ok"
 
 # The Go lanes on a test module (internal/<name>/go.mod, book/testing-go.md),
 # run for real. limen has none, so its own lint and test pass those loops
