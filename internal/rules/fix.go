@@ -525,6 +525,7 @@ func remediateWorkflows(root string, opts FixOptions) []Outcome {
 			"seeded the canonical renovate config (the content is the project's own from here)"),
 		remediateReleaseGo(root, rule),
 		remediateReleasedCommands(root, rule),
+		remediateReleaseTags(root, rule),
 	)
 
 	_, onLane := releaseLane(root)
