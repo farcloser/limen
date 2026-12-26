@@ -241,23 +241,23 @@
       "algorithm": "sha256"
     },
     {
-      "id": "github_release/github.com/quint-co/quint/v0.35.0/quint-linux-amd64",
-      "checksum": "97168714B661BDA7383383F1104E1482D2FC5BDA245AC8F49D292C17464C0B39",
+      "id": "github_release/github.com/quint-co/quint/v0.35.1/quint-linux-amd64",
+      "checksum": "F0FD6A0CE630FE581EFB36AF075D61A33A1D7070645DEACA733D94B7860A6EC5",
       "algorithm": "sha256"
     },
     {
-      "id": "github_release/github.com/quint-co/quint/v0.35.0/quint-linux-arm64",
-      "checksum": "2F0CB3F6715303114B2A36F8C1FBE99BF7163929FD4CAEA754F5518249BD8EE4",
+      "id": "github_release/github.com/quint-co/quint/v0.35.1/quint-linux-arm64",
+      "checksum": "E8622B4E12C208E747DE48A850646B4E41FEF2CDA48B0A3C2A9D5A310C6C357C",
       "algorithm": "sha256"
     },
     {
-      "id": "github_release/github.com/quint-co/quint/v0.35.0/quint-macos-arm64",
-      "checksum": "1D4A83E1A13D6B13A35A8B51A952AB16419E372EE7C3507B69E869ABD1B0D7AA",
+      "id": "github_release/github.com/quint-co/quint/v0.35.1/quint-macos-arm64",
+      "checksum": "F0CB5509E18D40CEEFEE9E0C093197C91459DE730211F093F1E0133DF55BD2BA",
       "algorithm": "sha256"
     },
     {
-      "id": "github_release/github.com/quint-co/quint/v0.35.0/quint-pc-amd64.exe",
-      "checksum": "E1421791311676BFD3F1D9ED819111CDBEE42062ABEDEEF79012ED9D8F7FF6A1",
+      "id": "github_release/github.com/quint-co/quint/v0.35.1/quint-pc-amd64.exe",
+      "checksum": "C8211C3C47B5B61CEB4DFF002DFC41D2C2C563A8D975113BE113974C7E2DDE50",
       "algorithm": "sha256"
     },
     {
