@@ -202,7 +202,10 @@ What each shared module is *for*; mechanics live in the module files:
   (each file's comment names the other). Pure Go by default; CGO is an explicit opt-in that
   adds the hardening flags. On Linux the builds carry `netgo,osusergo`, so a cgo build keeps
   DNS and user lookups out of glibc; on macOS they stay off, since libc is the one road to
-  Open Directory users and to scoped DNS. `just do build rust`: the crate's release
+  Open Directory users and to scoped DNS. The goreleaser twin gives the two tags to its
+  Linux targets alone (`overrides`): set for every target, `netgo` takes the system's
+  resolver from the macOS and Windows binaries, which have it with cgo off.
+  `just do build rust`: the crate's release
   binaries for this host, and `build rust targets <triple>…` the cross builds through the
   pinned zig ([rust](./rust.md)).
 - **`tools`**: the manifest operations (`add`, `set`, `update`, `remove`), each one hermetic
