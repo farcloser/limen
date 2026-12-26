@@ -155,22 +155,27 @@ Who reads it goes by what a mistake would cost and what it takes to verify
 costs little when wrong, a dependency-only change included; the reviewing
 session for what is both hard to establish and costly when wrong. The
 exchange is the same with either.
-Message that session three things and end the turn:
+Ask for the review by the means the workspace gives, its review queue where
+it keeps one and otherwise a message to that session, with these, and end
+the turn:
 
 ```
-<absolute worktree path>
+<org/repo> <branch>
 base: $(git -C <path> rev-parse origin/HEAD)
 head: $(git -C <path> rev-parse HEAD)
 ```
+
+Add the absolute path of the worktree when you ask by message, or when the
+worktree is not where the workspace expects it.
 
 It reads `git diff <base>..<head>` there and answers by message, in the
 shape of a review (`book/review.md`): ✅ with the head it read, or 🛑 and ⚠️
 to settle. Answer each finding by message — fix it and amend (one commit
 per thing, step 2.5), or argue it with the evidence; a new head is a new
 review, say its sha. When the line `reviewed: <org/repo> <branch> <head
-sha>` is in the project manager's ledger, sent by the reviewing session or
-logged by the project manager for what it read itself, the head is the one
-to open; any other head is refused downstream.
+sha>` is in the project manager's ledger, written from the reviewing
+session's verdict or logged by the project manager for what it read itself,
+the head is the one to open; any other head is refused downstream.
 
 ## 5. Push, open the pull request at the reviewed head, own it
 
