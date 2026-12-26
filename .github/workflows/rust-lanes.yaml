@@ -49,7 +49,7 @@ jobs:
       fail-fast: false
       matrix:
         # The verify matrix's runners (limen-verify.yaml).
-        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, windows-2025, windows-11-arm]
+        os: [windows-2025, windows-11-arm]
     runs-on: ${{ matrix.os }}
     # Generous for the windows legs, which unpack the toolchain slowly.
     timeout-minutes: 45
@@ -63,6 +63,17 @@ jobs:
       - name: Install hermetic (pinned, verified)
         uses: ./.github/actions/setup-hermetic
 
+      # EXPERIMENT, never to merge: hermetic's home at the root of the
+      # runner's work drive, so that the path of a name in a sealed PATH is
+      # under 260 characters (https://github.com/forkcloser/hermetic/issues/256).
+      - name: A short hermetic home
+        run: |
+          home="$(cygpath -m "${RUNNER_TEMP}")"
+          home="${home%%/*}/h"
+          mkdir -p "${home}"
+          echo "HERMETIC_HOME=${home}" >>"$GITHUB_ENV"
+          echo "HERMETIC_HOME=${home}"
+
       # The tools alone. The lanes build no Go, so there is no Go cache to
       # restore, and on Windows no image of them to attach and save.
       - uses: ./.github/actions/cache
@@ -72,6 +83,12 @@ jobs:
 
       - name: The Rust lanes, on a scratch crate
         run: hermetic exec -- just test-rust-lanes
+
+      # EXPERIMENT: the path cargo starts, and its length.
+      - name: Where cargo-zigbuild is
+        if: always()
+        run: |
+          hermetic exec -- bash -c 'p="$(cygpath -w "$(command -v cargo-zigbuild)")"; printf "%s\n%s characters\n" "$p" "${#p}"'
 
       # The two programs of Git for Windows the baseline provides for a
       # project's own recipes, which no recipe of limen's runs.
