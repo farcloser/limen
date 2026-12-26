@@ -78,7 +78,8 @@ and what goes where.
   case ([who approves what](./review.md#who-approves-what)).
 - **Silence is an answer between sessions.** A message that needs nothing gets no reply: an
   acknowledgement costs the sender a turn and tells it nothing. The lines the workflow
-  requires — the review exchange, `reviewed:` and `bypass-safe:` — are not this kind.
+  requires — the review exchange, the verdict on a head and `bypass-safe:` — are not this
+  kind.
 - **A message goes to the one session with a stake in it.** A finding on a pull request goes
   to the session that owns it, and nowhere else; a defect in another repository goes to its
   owner. A broadcast is the human's, and rare. Waiting on a merge is not a reason to message

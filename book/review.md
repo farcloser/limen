@@ -175,11 +175,12 @@ before it is opened.
 ## Who approves what
 
 The reviewing session reviews a session's change in its worktree and settles it by message,
-round after round; when settled, it sends the project-manager session one line,
-`reviewed: <org/repo> <branch> <head sha>`, and that line is the whole of its verdict on
-GitHub's side: the project manager binds the pull request the author opens at that head as
-the human's approval queue, and refuses any other head. A commit after the line is a new
-review, the same exchange, a new sha. The reviewing session leaves nothing on a session's
+round after round; when settled, its verdict on that head reaches the project-manager
+session, which logs one line, `reviewed: <org/repo> <branch> <head sha>`, and that line is
+the whole of the verdict on GitHub's side: the project manager binds the pull request the
+author opens at that head as the human's approval queue, and refuses any other head. A
+commit after the line is a new review, the same exchange, a new sha. The reviewing session
+leaves nothing on a session's
 pull request — no comment, no approval (the shared account cannot approve itself, every
 participant knows it, and nothing says so), no arming, which is the project manager's — and
 a red the author cannot fix is

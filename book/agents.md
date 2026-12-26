@@ -70,12 +70,16 @@ branches in its own worktrees. The human's branches are the human's.
   Renovate cannot serve (no limen CI App, a private repository in a free organization),
   after the dependency dashboard has been read, not for impatience.
 - **The review is local; GitHub sees one reviewed pull request.** Nothing is pushed and
-  no pull request exists until the change is reviewed. The agent sends the reviewing session
-  its worktree path, the base sha and the head sha; the reviewing session reads the diff
-  there (`git diff <base>..<head>`) and answers by message, in the shape of a review
+  no pull request exists until the change is reviewed. The agent asks for the review by the
+  means its workspace gives, a review queue where it keeps one and otherwise a message to
+  the reviewing session, naming the repository, the branch, the base sha and the head sha.
+  The session that takes it reads the diff in the agent's worktree
+  (`git diff <base>..<head>`) and answers by message, in the shape of a review
   ([the shape of a review](./review.md#the-shape-of-a-review)), round after round until
-  settled, and then tells the project-manager session `reviewed: <org/repo> <branch> <head
-  sha>`. A commit after that line is a new review: the same exchange, a new sha. A pull
+  settled. Its verdict on that head reaches the project-manager session, whose ledger then
+  holds `reviewed: <org/repo> <branch> <head sha>`. How the request and the verdict travel
+  is the workspace's to choose; that both name one head is not. A commit after that line
+  is a new review: the same exchange, a new sha. A pull
   request that reached GitHub unreviewed, or at another head, is what the project manager
   refuses. Review discussion lives in the sessions, never on the pull request: GitHub shows
   one reviewed change and the human's approval. Which session reads a change goes by what a
