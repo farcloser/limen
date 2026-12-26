@@ -153,7 +153,13 @@ rust_env := '''
         # PATH advice): nothing a lane reports; its errors stay on stderr.
         rustup-init -y -q --no-modify-path --no-update-default-toolchain --default-toolchain none --profile minimal >/dev/null
     fi
-    export PATH="$LIMEN_BUILD/cargo/bin:$PATH"
+    # Windows: LIMEN_BUILD is a native path, and in the shell's PATH the colon
+    # after its drive letter ends the entry.
+    cargo_bin="$LIMEN_BUILD/cargo/bin"
+    if command -v cygpath >/dev/null 2>&1; then
+        cargo_bin="$(cygpath -u "$cargo_bin")"
+    fi
+    export PATH="$cargo_bin:$PATH"
     # Windows: rustup's default host is the msvc triple, whose host builds
     # (build scripts, proc-macros, the tests) link through the runner image's
     # Visual Studio, which nothing pins. The GNU triples link with the
