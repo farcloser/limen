@@ -200,6 +200,7 @@ exec`, which relays neither stdout nor exit codes, so the guest writes a log and
 marker and the recipe polls for the marker, then exits with the guest's own status. Task
 arguments travel as argv end to end, never re-parsed by an intermediate shell, and no
 environment variables are passed: qemu-ga's exec replaces the guest environment wholesale,
-which would strip `APPDATA` and break aqua. Two knobs: **`VM_NAME`** (default `Windows`) and
-**`VM_TIMEOUT`** seconds (default `1800`). The recipe is host-specific — macOS, UTM, a
+which would strip `APPDATA`. Two knobs: **`VM_NAME`** (default `Windows`) and
+**`VM_TIMEOUT`** seconds (default `1800`), which are the machine's: they reach the recipe
+when the machine's own hermetic configuration passes them. The recipe is host-specific — macOS, UTM, a
 provisioned Windows VM — so it lives in the root `.justfile`, not in the canonical baseline.

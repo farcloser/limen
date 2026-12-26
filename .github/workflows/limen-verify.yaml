@@ -3,7 +3,7 @@
 # (`uses: ./.github/workflows/limen-verify.yaml`). A change here reaches every
 # repository with its limen bump; the project's own jobs live in its ci.yaml.
 #
-# Minimal glue: GitHub's own actions pinned by SHA, hermetic at .hermetic/hermetic.yaml's
+# Minimal glue: GitHub's own actions pinned by SHA, hermetic at the committed lock's
 # pins, `just` running the recipes a laptop runs. No third-party actions,
 # hence no egress-filtering action either.
 name: limen-verify
@@ -61,9 +61,10 @@ jobs:
           fetch-depth: 0
 
       # The job's caches (.github/actions/cache): attached here, before
-      # setup-hermetic, since on Windows hermetic's root is inside the cache
-      # image (restored as files, the caches cost minutes of small-file writes
-      # there); restored right after setup-hermetic; saved at the end.
+      # setup-hermetic, since on Windows the Go caches live in a disk image
+      # whose paths the steps after it read (restored as files, they cost
+      # minutes of small-file writes there); restored right after
+      # setup-hermetic; saved at the end.
       - uses: ./.github/actions/cache
         with:
           mode: attach
@@ -72,19 +73,25 @@ jobs:
         uses: ./.github/actions/setup-hermetic
 
       # The per-platform analysis legs compile the whole module graph five
-      # times, cold, on every run without the Go caches. The pins are linked
-      # by setup-hermetic: a tool downloads lazily on first use,
-      # checksum-verified, so a job pays only for what its recipes run.
+      # times, cold, on every run without the Go caches. A tool is fetched at
+      # its first call and held to the lock, so a job pays only for what its
+      # recipes run.
       - uses: ./.github/actions/cache
         with:
           mode: restore
           linter-cache: 'true'
 
+      # The token is for the tools lane: hermetic resolves every tool again
+      # from GitHub, whose unauthenticated limit a shared runner address has
+      # spent. A recipe's environment holds what the manifest's pass-env
+      # names, and hermetic's own token is not in it.
       - name: Lint
-        run: just lint
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: hermetic exec -- just lint
 
       - name: Test
-        run: just test
+        run: hermetic exec -- just test
 
       - uses: ./.github/actions/cache
         with:
@@ -128,7 +135,7 @@ jobs:
             fuzz-corpus-${{ runner.os }}-
 
       - name: Fuzz
-        run: just do test go fuzz
+        run: hermetic exec -- just do test go fuzz
 
       - if: (github.event_name == 'schedule' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) && steps.corpus.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -165,42 +172,4 @@ jobs:
         uses: ./.github/actions/setup-hermetic
 
       - name: Race
-        run: just do test go race
-
-  # Every pin resolves. The verify legs link only, and a link verifies
-  # nothing: an asset that is missing from a release, or that fails its
-  # checksum, would merge green and fail at first use. One linux leg pays for
-  # the real install; aqua's package store is cached on the exact pins, so a
-  # warm key costs seconds and a changed pin is always a real install. (The
-  # Go-built tools are .limen/tools/go.mod directives, built by the verify legs.)
-  tools:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Install hermetic (pinned, verified)
-        uses: ./.github/actions/setup-hermetic
-
-      # The same store as the verify legs', so this job and the linux leg
-      # share it, and no fallback here: a changed pin must be a real install,
-      # which is what this job exists to prove.
-      - uses: ./.github/actions/cache
-        with:
-          mode: restore
-          go: 'false'
-          aqua-fallback: 'false'
-
-      - name: Install every pinned tool
-        run: hermetic install
-
-      # Saved on the default branch only, on a miss (caches.yaml); the verify
-      # leg that shares the key may have saved it first, and a key is never
-      # overwritten.
-      - uses: ./.github/actions/cache
-        with:
-          mode: save
+        run: hermetic exec -- just do test go race
