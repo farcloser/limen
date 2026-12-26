@@ -142,19 +142,28 @@ func limenVersion(t *testing.T, manifest string) string {
 }
 
 // seedOf is what a repository is seeded with by a limen at version: limen's
-// own manifest, with the canonical set included frozen and limen at that
-// version. Built here by replacing the text, as a reader would, so that it
-// says what the seed is and not how fix makes it.
+// own manifest down to the tools that are limen's alone, with the canonical
+// set included frozen and limen at that version. Built here by replacing the
+// text, as a reader would, so that it says what the seed is and not how fix
+// makes it.
 func seedOf(t *testing.T, version string) string {
 	t.Helper()
 
-	const include = "[[include]]\npath = \".limen/hermetic.toml\"\n"
+	const (
+		include = "[[include]]\npath = \".limen/hermetic.toml\"\n"
+		own     = "\n# limen's own, below: a repository's seeded manifest ends above this line.\n"
+	)
 
 	if !strings.Contains(limen.CanonicalProjectTools, include) {
 		t.Fatal("limen's manifest no longer includes the canonical set as this test reads it")
 	}
 
-	seed := strings.Replace(limen.CanonicalProjectTools, include, include+"frozen = true\n", 1)
+	shared, limens, found := strings.Cut(limen.CanonicalProjectTools, own)
+	if !found || !strings.Contains(limens, "[tools.rustup]") || strings.Contains(shared, "[tools.rustup]") {
+		t.Fatal("limen's manifest no longer keeps its own tools below the line this test reads")
+	}
+
+	seed := strings.Replace(shared, include, include+"frozen = true\n", 1)
 
 	return strings.Replace(
 		seed,

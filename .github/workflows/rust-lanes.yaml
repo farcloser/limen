@@ -1,0 +1,82 @@
+# limen's own: the Rust lanes, run for real on a scratch crate
+# (`just test-rust-lanes`), on every runner the lanes are run on. limen has no
+# crate, so no lane of ci.yaml runs them, and ci.yaml is the file every
+# repository is seeded with: a job of limen's alone cannot live there.
+#
+# Not one of the `gate`'s lanes, and not a required check: it runs only when
+# something the Rust lanes are made of changes, and a required check that a
+# pull request does not run blocks it. So nothing waits for it: a pull request
+# can merge while it runs, or red. Its last run on main is read before a
+# release is asked for (https://github.com/farcloser/limen/issues/909).
+name: rust-lanes
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .limen/**
+      - .hermetic/**
+      - .justfile
+      - testdata/rust-lanes/**
+      - .github/actions/**
+      - .github/workflows/rust-lanes.yaml
+  pull_request:
+    paths:
+      - .limen/**
+      - .hermetic/**
+      - .justfile
+      - testdata/rust-lanes/**
+      - .github/actions/**
+      - .github/workflows/rust-lanes.yaml
+
+# No default token permissions: the job states what it needs.
+permissions: {}
+
+# A superseded run (new push to the same branch/PR) is cancelled, not raced.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# Explicit bash everywhere: windows defaults to PowerShell and never sees
+# git-bash's environment; explicit bash also brings -eo pipefail.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  rust-lanes:
+    strategy:
+      fail-fast: false
+      matrix:
+        # The verify matrix's runners (limen-verify.yaml).
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, windows-2025, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    # Generous for the windows legs, which unpack the toolchain slowly.
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install hermetic (pinned, verified)
+        uses: ./.github/actions/setup-hermetic
+
+      # The tools alone. The lanes build no Go, so there is no Go cache to
+      # restore, and on Windows no image of them to attach and save.
+      - uses: ./.github/actions/cache
+        with:
+          mode: restore
+          go: 'false'
+
+      - name: The Rust lanes, on a scratch crate
+        run: hermetic exec -- just test-rust-lanes
+
+      # The two programs of Git for Windows the baseline provides for a
+      # project's own recipes, which no recipe of limen's runs.
+      - name: patch and xargs, on Windows
+        if: runner.os == 'Windows'
+        run: |
+          hermetic exec -- patch --version
+          [ "$(printf 'one two\n' | hermetic exec -- xargs -n 1 echo | wc -l)" -eq 2 ]
