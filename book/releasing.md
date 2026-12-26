@@ -297,8 +297,17 @@ the interface (`just do release`); this chapter is its rules and its lanes.
   tree holds them: a hand-kept `CHANGELOG.md` puts every open pull request on the same lines,
   so each merge forces a rebase on the others. The `changelog:` section of `.release-go.yaml`
   is limen's inside a file otherwise the project's, `use: github-native`, so goreleaser asks
-  GitHub for the notes, every pull request merged since the previous tag; without goreleaser,
-  the recipe asks for the same. `.github/release.yml`, content-pinned everywhere, keeps the
+  GitHub for the notes; without goreleaser, the recipe asks for the same. They hold every pull
+  request merged since the release before, and the recipe names it (`GORELEASER_PREVIOUS_TAG`
+  to goreleaser, `--notes-start-tag` to `gh`): the highest version, among the tags the new one
+  descends from, whose release is published. A final release counts final ones alone, so its
+  notes span its release candidates instead of starting at the last of them; a prerelease
+  starts at the last release of any kind; a tag whose release never came out, or is still a
+  draft, is no start, and neither is a release on another line (a maintenance branch the tag
+  does not descend from). When no release qualifies, a repository's first, or a first final
+  one that follows prereleases alone, the start is left to goreleaser (the nearest tag) and
+  to GitHub. The recipe refuses to release when `gh` cannot list the releases, sooner than
+  publish notes that start at a guess. `.github/release.yml`, content-pinned everywhere, keeps the
   notes to what changed for a consumer: **Breaking changes** (the `breaking` label), then
   **Changes**; a dependency bump (Renovate's pull requests, and any carrying the
   `dependencies` label) and a pull request labelled `internal` are left out altogether, and
