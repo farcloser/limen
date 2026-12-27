@@ -926,7 +926,7 @@ commands of consecutive `RUN` lines, counts without it.
 one that has none
 ([Shell.hs](https://github.com/hadolint/hadolint/blob/1d901b9c0b0d0445d19b1a9128d89fa55bb4604e/src/Hadolint/Shell.hs#L152-L156));
 ShellCheck names a command only when its first word is a literal
-([ASTLib.hs](https://github.com/koalaman/shellcheck/blob/b12c2a6a0834a5b8c12b1c0eb36704f698de5bac/src/ShellCheck/ASTLib.hs#L530-L533)).
+([ASTLib.hs](https://github.com/koalaman/shellcheck/blob/aac0823e6b58f8a499e856e93738082691cbf212/src/ShellCheck/ASTLib.hs#L530-L533)).
 
 **Workaround.** godolint's port reports DL3013 on `python${V} -m pip install requests`. A
 name that is a variable from its first character (`$VENV/bin/pip`) it does not see either.
