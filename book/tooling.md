@@ -58,7 +58,7 @@ verification of those tools ever becomes the paramount axis, revisit Nix for tha
 
 The toolset runs aqua as a library behind a binary of its own,
 [hermetic](https://github.com/forkcloser/hermetic) (its
-[design](https://github.com/forkcloser/hermetic/blob/main/docs/design.md)): the library's
+[design](https://github.com/forkcloser/hermetic/blob/main/docs/DESIGN.md)): the library's
 controllers, pinned by `go.mod` and moved by Renovate, behind a command line that exposes
 what the toolset calls (`install`, `update`, `update-checksum`, `generate`, `which`,
 `policy allow|deny`, `root-dir`, `version`) and nothing else. Three things of ours around it.
