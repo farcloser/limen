@@ -1,10 +1,11 @@
 package license_test
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"go.farcloser.world/xos"
 
 	"github.com/farcloser/limen/internal/license"
 )
@@ -214,7 +215,7 @@ func TestIdentifyRejectsFullTexts(t *testing.T) {
 		t.Run(filepath.Base(file), func(t *testing.T) {
 			t.Parallel()
 
-			data, err := os.ReadFile(file)
+			data, err := xos.ReadFile(file)
 			if err != nil {
 				t.Fatalf("read %s: %v", file, err)
 			}

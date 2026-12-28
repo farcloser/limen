@@ -4,7 +4,8 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"os"
+
+	"go.farcloser.world/xos"
 
 	"github.com/farcloser/limen/internal/signers"
 )
@@ -83,7 +84,7 @@ func runSignersAdd(args []string, stdout, stderr io.Writer) int {
 
 	principal, keyFile := flagSet.Arg(0), flagSet.Arg(1)
 
-	keyText, err := os.ReadFile(keyFile) // #nosec G304 -- the public key file the caller designates.
+	keyText, err := xos.ReadFile(keyFile) // #nosec G304 -- the public key file the caller designates.
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, errFormat, err)
 

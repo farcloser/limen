@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"go.farcloser.world/xos"
 )
 
 // The gotools rule: every repository declares the Go-built tools the shared
@@ -405,7 +407,7 @@ func moduleAsItIs(toolsRoot string) func() error {
 
 		for _, file := range files {
 			if file.there {
-				failed = append(failed, os.WriteFile(file.path, file.content, filePermissions))
+				failed = append(failed, xos.WriteFile(file.path, file.content, filePermissions))
 
 				continue
 			}

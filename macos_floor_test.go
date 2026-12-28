@@ -7,6 +7,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"go.farcloser.world/xos"
 )
 
 // loadBuildVersion is LC_BUILD_VERSION, the load command in which a Mach-O
@@ -96,7 +98,7 @@ func floorFiles(t *testing.T, repo string, files map[string]string) {
 			t.Fatal(err)
 		}
 
-		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		if err := xos.WriteFile(path, []byte(content), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -120,9 +122,9 @@ func TestBuildNamesTheMacOSFloor(t *testing.T) {
 
 		repo := t.TempDir()
 
-		if err := os.CopyFS(
+		if err := xos.CopyFS(
 			filepath.Join(repo, ".limen", "just"),
-			os.DirFS(filepath.Join(".limen", "just")),
+			xos.DirFS(filepath.Join(".limen", "just")),
 		); err != nil {
 			t.Fatal(err)
 		}

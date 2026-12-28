@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"go.farcloser.world/xos"
+
 	"github.com/farcloser/limen/internal/signers"
 )
 
@@ -376,7 +378,7 @@ func TestSaveReplacesTheFileWhole(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err = os.WriteFile(path, []byte("stale\n"), 0o600); err != nil {
+	if err = xos.WriteFile(path, []byte("stale\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -391,7 +393,7 @@ func TestSaveReplacesTheFileWhole(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if old, readErr := os.ReadFile(witness); readErr != nil || string(old) != "stale\n" {
+	if old, readErr := xos.ReadFile(witness); readErr != nil || string(old) != "stale\n" {
 		t.Errorf("the file was written over, not replaced: its other name reads %q (%v)", old, readErr)
 	}
 
@@ -400,7 +402,7 @@ func TestSaveReplacesTheFileWhole(t *testing.T) {
 		t.Errorf("read back %q (%v), want %q", back.String(), err, list.String())
 	}
 
-	entries, err := os.ReadDir(dir)
+	entries, err := xos.ReadDir(dir)
 	if err != nil || len(entries) != 1 {
 		t.Errorf("the directory holds %d entries after a save (%v), want the file alone", len(entries), err)
 	}

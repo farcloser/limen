@@ -1,10 +1,11 @@
 package rules
 
 import (
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"go.farcloser.world/xos"
 
 	"github.com/farcloser/limen/internal/workflow"
 )
@@ -115,7 +116,7 @@ func secretNames(job workflow.Job) string {
 // workflowFiles are the repository's workflow files, slash-separated and
 // relative to root, in name order.
 func workflowFiles(root string) []string {
-	entries, err := os.ReadDir(filepath.Join(root, filepath.FromSlash(workflowsDir)))
+	entries, err := xos.ReadDir(filepath.Join(root, filepath.FromSlash(workflowsDir)))
 	if err != nil {
 		return nil
 	}

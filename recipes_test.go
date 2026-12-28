@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"go.farcloser.world/xos"
 )
 
 // hogTarget is a fuzz target that holds a gibibyte for two seconds on any
@@ -111,7 +113,7 @@ func fuzzRepo(t *testing.T, source string) string {
 		}
 	})
 
-	if err := os.CopyFS(filepath.Join(dir, ".limen", "just"), os.DirFS(filepath.Join(".limen", "just"))); err != nil {
+	if err := xos.CopyFS(filepath.Join(dir, ".limen", "just"), xos.DirFS(filepath.Join(".limen", "just"))); err != nil {
 		t.Fatal(err)
 	}
 
@@ -121,7 +123,7 @@ func fuzzRepo(t *testing.T, source string) string {
 		"hog.go":      "package hog\n",
 		"hog_test.go": source,
 	} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
+		if err := xos.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -178,7 +180,7 @@ func TestFuzzEndsAWorkerPastItsMemoryAndKeepsItsInput(t *testing.T) {
 		t.Fatalf("no input was kept under testdata/fuzz/FuzzHog (%v):\n%s", err, out)
 	}
 
-	input, err := os.ReadFile(kept[0])
+	input, err := xos.ReadFile(kept[0])
 	if err != nil {
 		t.Fatal(err)
 	}

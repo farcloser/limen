@@ -3,10 +3,11 @@
 package github_test
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"go.farcloser.world/xos"
 
 	"github.com/farcloser/limen/internal/github"
 )
@@ -70,7 +71,7 @@ func TestConnectRootsFile(t *testing.T) {
 		file := filepath.Join(dir, strings.ReplaceAll(name, " ", "-")+".pem")
 
 		if content != nil {
-			if err := os.WriteFile(file, []byte(*content), 0o600); err != nil {
+			if err := xos.WriteFile(file, []byte(*content), 0o600); err != nil {
 				t.Fatal(err)
 			}
 		}

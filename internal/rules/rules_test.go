@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"go.farcloser.world/xos"
+
 	"github.com/farcloser/limen"
 	"github.com/farcloser/limen/internal/rules"
 )
@@ -31,7 +33,7 @@ func writeRepo(t *testing.T, files map[string]string) string {
 			t.Fatalf("seeding %s: %v", name, err)
 		}
 
-		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		if err := xos.WriteFile(path, []byte(content), 0o600); err != nil {
 			t.Fatalf("seeding %s: %v", name, err)
 		}
 	}
@@ -396,7 +398,7 @@ func TestCheckGitRepoRequired(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		if err := xos.WriteFile(path, []byte(content), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -417,7 +419,7 @@ func TestGitRepoAcceptsGitFile(t *testing.T) {
 
 	// A worktree/submodule has .git as a file, not a directory.
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, ".git"), []byte("gitdir: ../.git/worktrees/x\n"), 0o600); err != nil {
+	if err := xos.WriteFile(filepath.Join(dir, ".git"), []byte("gitdir: ../.git/worktrees/x\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -673,7 +675,7 @@ func TestSourceWalkIgnoresGit(t *testing.T) {
 
 	// The only YAML lives under .git: the rule must not fire.
 	dir := writeRepo(t, files)
-	if err := os.WriteFile(filepath.Join(dir, ".git", "config.yaml"), []byte("a: 1\n"), 0o600); err != nil {
+	if err := xos.WriteFile(filepath.Join(dir, ".git", "config.yaml"), []byte("a: 1\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -848,7 +850,7 @@ func TestReleaseSBOM(t *testing.T) {
 
 		rules.Fix(t.Context(), dir, rules.FixOptions{Policy: rules.DefaultPolicy()})
 
-		if data, _ := os.ReadFile(
+		if data, _ := xos.ReadFile(
 			filepath.Join(dir, ".release-go.yaml"),
 		); string(
 			data,
@@ -914,7 +916,7 @@ func TestReleaseSigns(t *testing.T) {
 
 		rules.Fix(t.Context(), dir, rules.FixOptions{Policy: rules.DefaultPolicy()})
 
-		if data, _ := os.ReadFile(
+		if data, _ := xos.ReadFile(
 			filepath.Join(dir, ".release-go.yaml"),
 		); string(
 			data,
@@ -964,7 +966,7 @@ func TestReleaseNotes(t *testing.T) {
 
 		rules.Fix(t.Context(), dir, rules.FixOptions{Policy: rules.DefaultPolicy()})
 
-		if data, _ := os.ReadFile(
+		if data, _ := xos.ReadFile(
 			filepath.Join(dir, ".release-go.yaml"),
 		); string(
 			data,
@@ -987,7 +989,7 @@ func TestReleaseNotes(t *testing.T) {
 
 	rules.Fix(t.Context(), dir, rules.FixOptions{Policy: rules.DefaultPolicy()})
 
-	if data, _ := os.ReadFile(
+	if data, _ := xos.ReadFile(
 		filepath.Join(dir, filepath.FromSlash(".github/release.yml")),
 	); string(
 		data,
@@ -1025,7 +1027,7 @@ func TestReleaseGoHeader(t *testing.T) {
 
 	rules.Fix(t.Context(), dir, rules.FixOptions{Policy: rules.DefaultPolicy()})
 
-	if data, _ := os.ReadFile(filepath.Join(dir, ".release-go.yaml")); string(data) != releaseGoHeader+"\n"+body {
+	if data, _ := xos.ReadFile(filepath.Join(dir, ".release-go.yaml")); string(data) != releaseGoHeader+"\n"+body {
 		t.Errorf("fix should add the header, content intact: %q", data)
 	}
 }

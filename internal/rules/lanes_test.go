@@ -1,10 +1,11 @@
 package rules_test
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"go.farcloser.world/xos"
 
 	"github.com/farcloser/limen"
 	"github.com/farcloser/limen/internal/rules"
@@ -107,7 +108,7 @@ func TestLaneCallerDriftResetAroundReference(t *testing.T) {
 				t.Errorf("release.yaml outcomes: %+v, want one reset", outcomes)
 			}
 
-			data, _ := os.ReadFile(filepath.Join(root, filepath.FromSlash(releaseWorkflow)))
+			data, _ := xos.ReadFile(filepath.Join(root, filepath.FromSlash(releaseWorkflow)))
 			if string(data) != moved {
 				t.Errorf("fix must reset the body and keep the reference:\n%s", data)
 			}
@@ -140,7 +141,7 @@ func TestLaneCallerLocalOutsideLimen(t *testing.T) {
 				t.Errorf("release.yaml outcomes: %+v, want one reset", outcomes)
 			}
 
-			data, _ := os.ReadFile(filepath.Join(root, filepath.FromSlash(releaseWorkflow)))
+			data, _ := xos.ReadFile(filepath.Join(root, filepath.FromSlash(releaseWorkflow)))
 			if string(data) != lane.caller(testRepository, testRevision, testVersion) {
 				t.Errorf("fix must write the lane's canonical caller at the release's commit:\n%s", data)
 			}
@@ -177,7 +178,7 @@ func TestLaneCallerOnRenovateBranch(t *testing.T) {
 				t.Errorf("release.yaml outcomes: %+v, want one advisory", outcomes)
 			}
 
-			data, _ := os.ReadFile(filepath.Join(root, filepath.FromSlash(releaseWorkflow)))
+			data, _ := xos.ReadFile(filepath.Join(root, filepath.FromSlash(releaseWorkflow)))
 			if string(data) != files[releaseWorkflow] {
 				t.Error("a Renovate branch's fix-up must not write a workflow file")
 			}
@@ -229,7 +230,7 @@ func TestLaneCallerReferenceMustBeACommit(t *testing.T) {
 
 				rules.Fix(t.Context(), root, atRelease())
 
-				data, _ := os.ReadFile(filepath.Join(root, filepath.FromSlash(releaseWorkflow)))
+				data, _ := xos.ReadFile(filepath.Join(root, filepath.FromSlash(releaseWorkflow)))
 				if string(data) != lane.files()[releaseWorkflow] {
 					t.Errorf("fix must pin the line to the release's commit:\n%s", data)
 				}
@@ -262,7 +263,7 @@ func TestALaneCallerIsItsOwnLanes(t *testing.T) {
 
 	rules.Fix(t.Context(), root, atRelease())
 
-	data, _ := os.ReadFile(filepath.Join(root, filepath.FromSlash(releaseWorkflow)))
+	data, _ := xos.ReadFile(filepath.Join(root, filepath.FromSlash(releaseWorkflow)))
 	if string(data) != apple.files()[releaseWorkflow] {
 		t.Errorf("fix must write the caller of the lane the file names:\n%s", data)
 	}

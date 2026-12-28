@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"go.farcloser.world/xos"
+
 	"github.com/farcloser/limen/internal/rules"
 )
 
@@ -55,7 +57,7 @@ func TestLintGoBaselinePinned(t *testing.T) {
 		t.Fatalf("fix should overwrite the drifted baseline first, got %+v", outcomes)
 	}
 
-	data, err := os.ReadFile(filepath.Join(dir, lintGoBaseline))
+	data, err := xos.ReadFile(filepath.Join(dir, lintGoBaseline))
 	if err != nil || string(data) != rules.CanonicalLintGo {
 		t.Errorf("the baseline should equal the canonical after fix: %v", err)
 	}
@@ -136,7 +138,7 @@ func TestFixSeedsLintGo(t *testing.T) {
 		t.Errorf("the stray configuration should be an advisory: %+v", outcomes[2])
 	}
 
-	seed, err := os.ReadFile(filepath.Join(dir, lintGoYAML))
+	seed, err := xos.ReadFile(filepath.Join(dir, lintGoYAML))
 	if err != nil {
 		t.Fatal(err)
 	}

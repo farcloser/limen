@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"go.farcloser.world/xos"
 )
 
 // The cache budget's keeper deletes entries, and nothing in the repository
@@ -88,7 +90,7 @@ func TestCachePruneKeepsOneGenerationAFamily(t *testing.T) {
 		listed:                     lines.String(),
 		deleted:                    "",
 	} {
-		if err := os.WriteFile(name, []byte(content), 0o700); err != nil {
+		if err := xos.WriteFile(name, []byte(content), 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -106,7 +108,7 @@ func TestCachePruneKeepsOneGenerationAFamily(t *testing.T) {
 		t.Fatalf("the prune step failed: %v\n%s", err, out)
 	}
 
-	got, err := os.ReadFile(deleted)
+	got, err := xos.ReadFile(deleted)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -16,6 +16,8 @@ import (
 	"testing"
 	"time"
 
+	"go.farcloser.world/xos"
+
 	"github.com/farcloser/limen/internal/guard"
 )
 
@@ -141,7 +143,7 @@ func play(part string) int {
 		asked := make(chan os.Signal, 1)
 		signal.Notify(asked, syscall.SIGQUIT)
 
-		answer, err := os.Create(os.Getenv(answerEnv))
+		answer, err := xos.Create(os.Getenv(answerEnv))
 		if err != nil {
 			say(err)
 
@@ -566,7 +568,7 @@ func TestNothingOutlivesACommandThatWritesToAFile(t *testing.T) {
 		t.Skip("no memory guard on this platform")
 	}
 
-	output, err := os.Create(filepath.Join(t.TempDir(), "output"))
+	output, err := xos.Create(filepath.Join(t.TempDir(), "output"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -579,7 +581,7 @@ func TestNothingOutlivesACommandThatWritesToAFile(t *testing.T) {
 		t.Fatalf("result = %+v, %v", result, err)
 	}
 
-	written, err := os.ReadFile(output.Name())
+	written, err := xos.ReadFile(output.Name())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -638,7 +640,7 @@ func guardedInto(t *testing.T, part string, stdout, stderr *os.File) {
 func openFile(t *testing.T, name string) *os.File {
 	t.Helper()
 
-	file, err := os.OpenFile(name, os.O_WRONLY|os.O_CREATE, 0o600)
+	file, err := xos.OpenFile(name, os.O_WRONLY|os.O_CREATE, 0o600)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -674,7 +676,7 @@ func TestACommandIsHandedAPipeWhereItsGuardHasAFile(t *testing.T) {
 
 			guardedInto(t, "names its streams", test.stdout(t, filepath.Join(dir, "stdout")), openFile(t, said))
 
-			written, err := os.ReadFile(said)
+			written, err := xos.ReadFile(said)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -696,7 +698,7 @@ func TestTwoStreamsOnOneFileKeepTheirOrder(t *testing.T) {
 
 	guardedInto(t, "alternates", openFile(t, name), openFile(t, name))
 
-	written, err := os.ReadFile(name)
+	written, err := xos.ReadFile(name)
 	if err != nil {
 		t.Fatal(err)
 	}

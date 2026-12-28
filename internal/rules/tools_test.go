@@ -1,10 +1,11 @@
 package rules_test
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"go.farcloser.world/xos"
 
 	"github.com/farcloser/limen"
 	"github.com/farcloser/limen/internal/rules"
@@ -203,7 +204,7 @@ func TestFixSeedsTheManifestAndHasItLocked(t *testing.T) {
 		}
 	}
 
-	manifest, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(projectManifest)))
+	manifest, err := xos.ReadFile(filepath.Join(dir, filepath.FromSlash(projectManifest)))
 	if err != nil {
 		t.Fatalf("no manifest seeded: %v", err)
 	}
@@ -216,7 +217,7 @@ func TestFixSeedsTheManifestAndHasItLocked(t *testing.T) {
 		t.Errorf("the seed is not the canonical manifest with limen at 9.8.7 and no program of the host:\n%s", manifest)
 	}
 
-	lock, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(projectLock)))
+	lock, err := xos.ReadFile(filepath.Join(dir, filepath.FromSlash(projectLock)))
 	if err != nil || string(lock) != stubLock {
 		t.Errorf("the lock is not what hermetic wrote for this tree: %q, %v", lock, err)
 	}
@@ -235,7 +236,7 @@ func TestFixSeedsTheCanonicalPinFromADevelopmentBuild(t *testing.T) {
 
 	rules.Fix(t.Context(), dir, bootstrapOpts())
 
-	manifest, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(projectManifest)))
+	manifest, err := xos.ReadFile(filepath.Join(dir, filepath.FromSlash(projectManifest)))
 	if err != nil || string(manifest) != seedOf(t, limenVersion(t, limen.CanonicalProjectTools)) {
 		t.Errorf(
 			"a development build should seed the canonical manifest at the version it pins (%v):\n%s",
@@ -284,7 +285,7 @@ func TestFixLeavesTheProjectsManifestAndLockAlone(t *testing.T) {
 		canonicalManifest: limen.CanonicalTools,
 		canonicalLock:     limen.CanonicalToolsLock,
 	} {
-		got, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(path)))
+		got, err := xos.ReadFile(filepath.Join(dir, filepath.FromSlash(path)))
 		if err != nil || string(got) != want {
 			t.Errorf("%s is not what it should be after fix (%v)", path, err)
 		}

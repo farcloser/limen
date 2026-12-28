@@ -31,6 +31,7 @@ import (
 	api "go.farcloser.world/fragglerock/github"
 	"go.farcloser.world/xhttp"
 	"go.farcloser.world/xhttp/retry"
+	"go.farcloser.world/xos"
 )
 
 // Status is the verdict of one settings check.
@@ -181,7 +182,7 @@ func Connect(ctx context.Context) (*Connection, error) {
 
 // roots reads the certificate authorities of a PEM file.
 func roots(file string) (*x509.CertPool, error) {
-	pem, err := os.ReadFile(file) // #nosec G304 G703 -- the file the environment names, as curl reads it.
+	pem, err := xos.ReadFile(file) // #nosec G304 G703 -- the file the environment names, as curl reads it.
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", rootsEnv, err)
 	}

@@ -2,9 +2,10 @@ package github_test
 
 import (
 	"encoding/base64"
-	"os"
 	"strings"
 	"testing"
+
+	"go.farcloser.world/xos"
 
 	"github.com/farcloser/limen/internal/github"
 )
@@ -59,7 +60,7 @@ func signingResponses() map[string]stubResponse {
 func callLog(t *testing.T, logPath string) string {
 	t.Helper()
 
-	log, err := os.ReadFile(logPath)
+	log, err := xos.ReadFile(logPath)
 	if err != nil {
 		t.Fatalf("reading call log: %v", err)
 	}

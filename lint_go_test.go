@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"go.farcloser.world/xos"
 )
 
 // goModule is a module of one package, its go directive the one this
@@ -20,7 +22,7 @@ func goModule(t *testing.T, dir, module, source string) {
 		"go.mod":  "module " + module + "\n\ngo 1.26.0\n",
 		"main.go": source,
 	} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
+		if err := xos.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -33,11 +35,11 @@ func lintRepo(t *testing.T, source string) string {
 	t.Helper()
 
 	dir := t.TempDir()
-	if err := os.CopyFS(filepath.Join(dir, ".limen", "just"), os.DirFS(filepath.Join(".limen", "just"))); err != nil {
+	if err := xos.CopyFS(filepath.Join(dir, ".limen", "just"), xos.DirFS(filepath.Join(".limen", "just"))); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := os.WriteFile(
+	if err := xos.WriteFile(
 		filepath.Join(dir, ".justfile"),
 		[]byte("import '.limen/just/main.just'\n"),
 		0o600,
@@ -50,7 +52,7 @@ func lintRepo(t *testing.T, source string) string {
 		t.Fatal(err)
 	}
 
-	if err := os.WriteFile(filepath.Join(dir, ".limen", "tools", "go.mod"),
+	if err := xos.WriteFile(filepath.Join(dir, ".limen", "tools", "go.mod"),
 		[]byte("module example.com/root/.limen/tools\n\ngo 1.26.0\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}

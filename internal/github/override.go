@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"go.farcloser.world/xos"
 )
 
 // OverridePath is the committed, project-owned exceptions file for the
@@ -58,7 +60,7 @@ func stripInlineComment(line string) string {
 func LoadOverrides(dir string) (map[string]string, error) {
 	path := filepath.Join(dir, filepath.FromSlash(OverridePath))
 
-	data, err := os.ReadFile(path) // #nosec G304 -- caller-designated repository, the tool's contract.
+	data, err := xos.ReadFile(path) // #nosec G304 -- caller-designated repository, the tool's contract.
 	if err != nil {
 		if !errors.Is(err, os.ErrNotExist) {
 			return nil, fmt.Errorf("reading %s: %w", OverridePath, err)

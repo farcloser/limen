@@ -17,6 +17,8 @@ import (
 	"strings"
 	"testing"
 
+	"go.farcloser.world/xos"
+
 	"github.com/farcloser/limen"
 	"github.com/farcloser/limen/internal/cli"
 	"github.com/farcloser/limen/internal/github/githubtest"
@@ -59,7 +61,7 @@ func stubDir(t *testing.T) string {
 	}
 
 	// 0o700, not 0o600: the stub must be executable.
-	if err := os.WriteFile(hermetic, []byte(hermeticScript), 0o700); err != nil {
+	if err := xos.WriteFile(hermetic, []byte(hermeticScript), 0o700); err != nil {
 		t.Fatal(err)
 	}
 
@@ -120,7 +122,7 @@ func compliantRepo(t *testing.T) string {
 			t.Fatal(err)
 		}
 
-		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		if err := xos.WriteFile(path, []byte(content), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -230,7 +232,7 @@ func TestBootstrapNeedsADeclaration(t *testing.T) {
 				t.Errorf("said %q, want it to say %q", stderr.String(), tc.says)
 			}
 
-			if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+			if entries, err := xos.ReadDir(dir); err != nil || len(entries) != 0 {
 				t.Errorf("a refused bootstrap wrote %v (%v)", entries, err)
 			}
 		})
@@ -257,7 +259,7 @@ func toolsSeededDir(t *testing.T) string {
 		t.Skip("git is not on PATH, and bootstrap runs git init")
 	}
 
-	gomod, err := os.ReadFile(filepath.Join("..", "..", ".limen", "tools", "go.mod"))
+	gomod, err := xos.ReadFile(filepath.Join("..", "..", ".limen", "tools", "go.mod"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -267,7 +269,7 @@ func toolsSeededDir(t *testing.T) string {
 		t.Fatal(err)
 	}
 
-	if err := os.WriteFile(filepath.Join(dir, ".limen", "tools", "go.mod"), gomod, 0o600); err != nil {
+	if err := xos.WriteFile(filepath.Join(dir, ".limen", "tools", "go.mod"), gomod, 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -297,11 +299,11 @@ func TestBootstrapProducesCompliantRepo(t *testing.T) { // Serial by design: t.S
 
 	const declared = `description: "A \"thing\""` + "\nhomepage: \"https://example.org/thing\"\ntopics:\n  - go\n  - thing\n"
 
-	if data, err := os.ReadFile(filepath.Join(dir, ".repository.yaml")); err != nil || string(data) != declared {
+	if data, err := xos.ReadFile(filepath.Join(dir, ".repository.yaml")); err != nil || string(data) != declared {
 		t.Errorf("bootstrap declared %q (%v), want %q", data, err, declared)
 	}
 
-	raw, err := os.ReadFile(filepath.Join(stubs, "log"))
+	raw, err := xos.ReadFile(filepath.Join(stubs, "log"))
 	if err != nil {
 		t.Fatalf("the hermetic stub was never invoked: %v", err)
 	}
@@ -360,19 +362,19 @@ func TestBootstrapKnowsItsRepository(t *testing.T) { // Serial by design: t.Sete
 		t.Errorf("bootstrap = %d, want 1 for the callers a development build cannot seed:\n%s", code, said)
 	}
 
-	renovate, err := os.ReadFile(filepath.Join(dir, "renovate.json"))
+	renovate, err := xos.ReadFile(filepath.Join(dir, "renovate.json"))
 	if err != nil || !strings.Contains(string(renovate), `"local>acme/widget//.limen/renovate"`) {
 		t.Errorf("renovate.json does not extend the repository's own shared configuration (%v):\n%s", err, renovate)
 	}
 
-	readme, err := os.ReadFile(filepath.Join(dir, "README.md"))
+	readme, err := xos.ReadFile(filepath.Join(dir, "README.md"))
 	if err != nil || !strings.HasPrefix(string(readme), "# widget\n") {
 		t.Errorf("README.md is not titled with the repository's name (%v):\n%s", err, readme)
 	}
 
 	workflows, _ := filepath.Glob(filepath.Join(dir, ".github", "workflows", "*.yaml"))
 	for _, workflow := range workflows {
-		content, err := os.ReadFile(workflow)
+		content, err := xos.ReadFile(workflow)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -438,7 +440,7 @@ func TestReleaseStampPinsOnlyExactReleases(t *testing.T) { // Serial by design: 
 			t.Fatalf("stamp %q: bootstrap returned %d:\n%s%s", tc.stamp, code, stdout.String(), stderr.String())
 		}
 
-		manifest, err := os.ReadFile(filepath.Join(dir, ".hermetic", "hermetic.toml"))
+		manifest, err := xos.ReadFile(filepath.Join(dir, ".hermetic", "hermetic.toml"))
 		if err != nil {
 			t.Fatal(err)
 		}

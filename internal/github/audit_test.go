@@ -24,6 +24,8 @@ import (
 	"sync"
 	"testing"
 
+	"go.farcloser.world/xos"
+
 	"github.com/farcloser/limen/internal/github"
 	"github.com/farcloser/limen/internal/github/githubtest"
 )
@@ -151,7 +153,7 @@ func stubGH(t *testing.T, responses map[string]stubResponse) string {
 			return
 		}
 
-		log, _ := os.ReadFile(logPath)
+		log, _ := xos.ReadFile(logPath)
 		for line := range strings.SplitSeq(string(log), "\n") {
 			if isWriteKey(line) {
 				want[line]--
@@ -304,7 +306,7 @@ func emptyPage(first string) string {
 
 // appendLog records one request and, for a write, its payload.
 func appendLog(logPath, line string, payload []byte) {
-	logFile, err := os.OpenFile(logPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	logFile, err := xos.OpenFile(logPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
 		return
 	}
@@ -619,7 +621,7 @@ func TestCommunityHealthFiles(t *testing.T) { //nolint:paralleltest // serial by
 		t.Errorf("the .github repository: %v, want ok", finding.Status)
 	}
 
-	if calls, _ := os.ReadFile(log); strings.Contains(string(calls), "/contents") {
+	if calls, _ := xos.ReadFile(log); strings.Contains(string(calls), "/contents") {
 		t.Error("the .github repository's own files were read as shadows")
 	}
 }
@@ -674,7 +676,7 @@ func TestApplyChanges(t *testing.T) { //nolint:paralleltest // serial by design:
 		}
 	}
 
-	log, err := os.ReadFile(logPath)
+	log, err := xos.ReadFile(logPath)
 	if err != nil {
 		t.Fatalf("reading call log: %v", err)
 	}
@@ -735,7 +737,7 @@ func TestRenameDefaultBranch(t *testing.T) { //nolint:paralleltest // serial by 
 		t.Fatal(err)
 	}
 
-	log, err := os.ReadFile(logPath)
+	log, err := xos.ReadFile(logPath)
 	if err != nil {
 		t.Fatalf("reading call log: %v", err)
 	}
@@ -804,7 +806,7 @@ func TestOverrideExemptsKeepsPatchClean(t *testing.T) { //nolint:paralleltest //
 		}
 	}
 
-	log, err := os.ReadFile(logPath)
+	log, err := xos.ReadFile(logPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -848,7 +850,7 @@ func TestWorkflowFixPreservesExemptedField(t *testing.T) {
 		}
 	}
 
-	log, _ := os.ReadFile(logPath)
+	log, _ := xos.ReadFile(logPath)
 	calls := string(log)
 
 	if !strings.Contains(calls, `"can_approve_pull_request_reviews":false`) {
@@ -929,7 +931,7 @@ func TestEveryListingPaginates(t *testing.T) { //nolint:paralleltest // serial: 
 	connect(t).Audit(t.Context(), testRepo, nil)
 	connect(t).AuditOrg(t.Context(), testOrg, map[string]string{"org-admins": "alice is the org"})
 
-	log, err := os.ReadFile(logPath)
+	log, err := xos.ReadFile(logPath)
 	if err != nil {
 		t.Fatalf("reading call log: %v", err)
 	}
@@ -963,7 +965,7 @@ func TestLoadOverrides(t *testing.T) {
 	path := filepath.Join(dir, filepath.FromSlash(github.OverridePath))
 
 	write := func(content string) {
-		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		if err := xos.WriteFile(path, []byte(content), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -1092,7 +1094,7 @@ func TestActionsDisabled(t *testing.T) { //nolint:paralleltest // serial by desi
 		}
 	}
 
-	log, _ := os.ReadFile(logPath)
+	log, _ := xos.ReadFile(logPath)
 	if !strings.Contains(string(log), "PUT repos/test/repo/actions/permissions") ||
 		!strings.Contains(string(log), `"enabled":true`) {
 		t.Errorf("expected Actions to be enabled via PUT, got: %s", log)
@@ -1122,7 +1124,7 @@ func TestForkPRApproval(t *testing.T) { //nolint:paralleltest // serial by desig
 		}
 	}
 
-	log, err := os.ReadFile(logPath)
+	log, err := xos.ReadFile(logPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1202,7 +1204,7 @@ func TestCodeScanningOptIn(t *testing.T) { //nolint:paralleltest // serial by de
 		}
 	}
 
-	log, _ := os.ReadFile(logPath)
+	log, _ := xos.ReadFile(logPath)
 	if !strings.Contains(string(log), "PATCH repos/test/repo/code-scanning/default-setup") {
 		t.Error("expected default setup to be configured via PATCH")
 	}
@@ -1272,7 +1274,7 @@ func TestRulesetContextPreservation(t *testing.T) { //nolint:paralleltest // ser
 		}
 	}
 
-	log, _ := os.ReadFile(logPath)
+	log, _ := xos.ReadFile(logPath)
 	payload := string(log)
 
 	if !strings.Contains(payload, `"context":"my-ci"`) {
@@ -1339,7 +1341,7 @@ func TestRulesetRequiresSecurityWithLane(t *testing.T) {
 		}
 	}
 
-	log, _ := os.ReadFile(logPath)
+	log, _ := xos.ReadFile(logPath)
 	payload := string(log)
 
 	if !strings.Contains(payload, `"context":"gate"`) || !strings.Contains(payload, `"context":"security"`) {
@@ -1379,7 +1381,7 @@ func TestRulesetDropsSecurityWithoutLane(t *testing.T) {
 		}
 	}
 
-	log, _ := os.ReadFile(logPath)
+	log, _ := xos.ReadFile(logPath)
 	payload := string(log)
 
 	if !strings.Contains(payload, `"context":"gate"`) || strings.Contains(payload, `"context":"security"`) {
@@ -1411,7 +1413,7 @@ func TestRulesetCreatesWithSecurityContext(t *testing.T) {
 		}
 	}
 
-	log, _ := os.ReadFile(logPath)
+	log, _ := xos.ReadFile(logPath)
 	payload := string(log)
 
 	if !strings.Contains(payload, `"context":"gate"`) || !strings.Contains(payload, `"context":"security"`) {
@@ -1461,7 +1463,7 @@ func TestRulesetNotCreatedWithoutGate(t *testing.T) { //nolint:paralleltest // s
 			}
 		}
 
-		log, _ := os.ReadFile(logPath)
+		log, _ := xos.ReadFile(logPath)
 		if strings.Contains(string(log), "POST") {
 			t.Errorf("%s: no write may reach GitHub, got: %s", name, log)
 		}
@@ -1514,7 +1516,7 @@ func TestRulesetAllowsMergeCommits(t *testing.T) { //nolint:paralleltest // seri
 		}
 	}
 
-	log, _ := os.ReadFile(logPath)
+	log, _ := xos.ReadFile(logPath)
 
 	payload := string(log)
 	if !strings.Contains(payload, `"merge"`) {
@@ -1554,7 +1556,7 @@ func TestRulesetCreatesSingleGateContext(t *testing.T) { //nolint:paralleltest /
 		}
 	}
 
-	log, _ := os.ReadFile(logPath)
+	log, _ := xos.ReadFile(logPath)
 
 	payload := string(log)
 	if !strings.Contains(payload, `"context":"gate"`) {
@@ -1598,7 +1600,7 @@ func TestRulesetRequiresSignatures(t *testing.T) { //nolint:paralleltest // seri
 		}
 	}
 
-	log, _ := os.ReadFile(logPath)
+	log, _ := xos.ReadFile(logPath)
 	if !strings.Contains(string(log), "required_signatures") {
 		t.Error("the reconcile payload must carry required_signatures")
 	}
@@ -1652,7 +1654,7 @@ func TestRulesetKeptApprovalsFixed(t *testing.T) { //nolint:paralleltest // seri
 		}
 	}
 
-	log, _ := os.ReadFile(logPath)
+	log, _ := xos.ReadFile(logPath)
 	if !strings.Contains(string(log), `"dismiss_stale_reviews_on_push":true`) {
 		t.Errorf("the reconcile payload must dismiss stale reviews, got: %s", log)
 	}
@@ -1695,7 +1697,7 @@ func TestRulesetStaleShapeReconciled(t *testing.T) { //nolint:paralleltest // se
 		}
 	}
 
-	log, _ := os.ReadFile(logPath)
+	log, _ := xos.ReadFile(logPath)
 	payload := string(log)
 
 	if strings.Contains(payload, "required_linear_history") {
@@ -1882,7 +1884,7 @@ func TestRulesetTagsWithoutBypassFails(t *testing.T) {
 		}
 	}
 
-	log, _ := os.ReadFile(logPath)
+	log, _ := xos.ReadFile(logPath)
 	if !strings.Contains(string(log), `"actor_type":"RepositoryRole"`) {
 		t.Error("the reconcile must write the repository-admin bypass")
 	}
@@ -1962,7 +1964,7 @@ func TestRepoAllowlistNamesLimen(t *testing.T) {
 		}
 	}
 
-	log, _ := os.ReadFile(logPath)
+	log, _ := xos.ReadFile(logPath)
 	if !strings.Contains(string(log), `"patterns_allowed":["octo/*","farcloser/limen/.github/workflows/*@*"]`) {
 		t.Errorf("the fix must add the pattern beside the curated list:\n%s", log)
 	}

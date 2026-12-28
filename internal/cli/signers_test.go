@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"go.farcloser.world/xos"
 )
 
 // sshKeygen is the program that reads the file the signers commands write.
@@ -54,7 +56,7 @@ func signedWith(t *testing.T, dir, name string, message []byte) (public, fingerp
 	}
 
 	signed := filepath.Join(dir, name+".message")
-	if err := os.WriteFile(signed, message, 0o600); err != nil {
+	if err := xos.WriteFile(signed, message, 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -75,7 +77,7 @@ func signers(t *testing.T, file, command string, args ...string) (code int, said
 	full := append([]string{"signers", command, "-file", file}, args...)
 	code = run(full, &stdout, &stderr)
 
-	content, err := os.ReadFile(file)
+	content, err := xos.ReadFile(file)
 	if err != nil && !os.IsNotExist(err) {
 		t.Fatal(err)
 	}
@@ -207,7 +209,7 @@ func TestSignersRefusalsLeaveTheFile(t *testing.T) {
 	// order of its own keeps it.
 	unsorted := filepath.Join(dir, "unsorted")
 
-	public, err := os.ReadFile(pub)
+	public, err := xos.ReadFile(pub)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -216,7 +218,7 @@ func TestSignersRefusalsLeaveTheFile(t *testing.T) {
 	byHand := "zed@example.test namespaces=\"git\" " + keyFields[0] + " " + keyFields[1] + "\n" +
 		"abe@example.test cert-authority " + keyFields[0] + " " + keyFields[1] + "\n"
 
-	if err = os.WriteFile(unsorted, []byte(byHand), 0o600); err != nil {
+	if err = xos.WriteFile(unsorted, []byte(byHand), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -227,7 +229,7 @@ func TestSignersRefusalsLeaveTheFile(t *testing.T) {
 
 	// A file the command cannot read whole is refused, never rewritten.
 	broken := filepath.Join(dir, "broken")
-	if err := os.WriteFile(
+	if err := xos.WriteFile(
 		broken,
 		[]byte(principal+" ssh-ed25519 AAAA\n# a note the rewrite would lose\n"),
 		0o600,

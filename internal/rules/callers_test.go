@@ -1,10 +1,11 @@
 package rules_test
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"go.farcloser.world/xos"
 
 	"github.com/farcloser/limen/internal/rules"
 )
@@ -90,7 +91,7 @@ func TestCallerLocalOutsideLimen(t *testing.T) {
 		rules.FixOptions{Policy: consumer(), SelfRevision: testRevision, SelfVersion: testVersion},
 	)
 
-	data, _ := os.ReadFile(filepath.Join(root, filepath.FromSlash(callerSecurity)))
+	data, _ := xos.ReadFile(filepath.Join(root, filepath.FromSlash(callerSecurity)))
 	if string(data) != compliantFiles()[callerSecurity] {
 		t.Errorf("fix did not move the line to the release's commit:\n%s", data)
 	}
@@ -122,7 +123,7 @@ func TestCallerBodyDriftKeepsReference(t *testing.T) {
 		rules.FixOptions{Policy: consumer(), SelfRevision: testRevision, SelfVersion: testVersion},
 	)
 
-	data, _ := os.ReadFile(filepath.Join(root, filepath.FromSlash(callerSecurity)))
+	data, _ := xos.ReadFile(filepath.Join(root, filepath.FromSlash(callerSecurity)))
 	if string(data) != moved {
 		t.Errorf("fix must reset the body and keep the reference:\n%s", data)
 	}
@@ -144,7 +145,7 @@ func TestCallerBodyDriftKeepsReference(t *testing.T) {
 		rules.FixOptions{Policy: consumer(), SelfRevision: testRevision, SelfVersion: testVersion},
 	)
 
-	data, _ = os.ReadFile(filepath.Join(root, filepath.FromSlash(callerSecurity)))
+	data, _ = xos.ReadFile(filepath.Join(root, filepath.FromSlash(callerSecurity)))
 	if string(data) != compliantFiles()[callerSecurity] {
 		t.Errorf("a release build seeds the caller at its commit:\n%s", data)
 	}
@@ -192,7 +193,7 @@ func TestCIVerifyCall(t *testing.T) {
 		1,
 	)
 
-	data, _ := os.ReadFile(filepath.Join(root, filepath.FromSlash(".github/workflows/ci.yaml")))
+	data, _ := xos.ReadFile(filepath.Join(root, filepath.FromSlash(".github/workflows/ci.yaml")))
 	if string(data) != want {
 		t.Errorf("fix must rewrite the call and nothing else:\n%s", data)
 	}
@@ -226,7 +227,7 @@ func TestCallerReferenceMustBeACommit(t *testing.T) {
 			rules.FixOptions{Policy: consumer(), SelfRevision: testRevision, SelfVersion: testVersion},
 		)
 
-		data, _ := os.ReadFile(filepath.Join(root, filepath.FromSlash(callerSecurity)))
+		data, _ := xos.ReadFile(filepath.Join(root, filepath.FromSlash(callerSecurity)))
 		if string(data) != compliantFiles()[callerSecurity] {
 			t.Errorf("%s: fix must pin the line to the release's commit:\n%s", name, data)
 		}
@@ -277,7 +278,7 @@ func TestCallerOnRenovateBranch(t *testing.T) {
 		t.Error("a Renovate branch must leave the caller with an advisory")
 	}
 
-	data, _ := os.ReadFile(filepath.Join(root, filepath.FromSlash(callerSecurity)))
+	data, _ := xos.ReadFile(filepath.Join(root, filepath.FromSlash(callerSecurity)))
 	if string(data) != drifted {
 		t.Errorf("a Renovate branch's fix must not write the caller:\n%s", data)
 	}
@@ -311,7 +312,7 @@ func TestMigrationBumpWritesCallers(t *testing.T) {
 		}
 	}
 
-	data, _ := os.ReadFile(filepath.Join(root, filepath.FromSlash(callerSecurity)))
+	data, _ := xos.ReadFile(filepath.Join(root, filepath.FromSlash(callerSecurity)))
 	if string(data) != compliantFiles()[callerSecurity] {
 		t.Errorf("fix must write the canonical caller at the release's commit:\n%s", data)
 	}

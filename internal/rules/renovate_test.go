@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"go.farcloser.world/xos"
+
 	"github.com/farcloser/limen"
 	"github.com/farcloser/limen/internal/rules"
 )
@@ -42,7 +44,7 @@ func withRepository() rules.Policy {
 func renovateConfig(t *testing.T, root string) map[string]any {
 	t.Helper()
 
-	data, err := os.ReadFile(filepath.Join(root, "renovate.json"))
+	data, err := xos.ReadFile(filepath.Join(root, "renovate.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +92,7 @@ func TestConfigRoundTrip(t *testing.T) {
 		t.Fatalf("fix: %s (%s), want merged", o.Action, o.Message)
 	}
 
-	data, _ := os.ReadFile(filepath.Join(root, "renovate.json"))
+	data, _ := xos.ReadFile(filepath.Join(root, "renovate.json"))
 
 	out := string(data)
 	if !strings.Contains(out, testPresetRef) {
@@ -271,7 +273,7 @@ func TestOwnConfigIsTheSeed(t *testing.T) {
 
 	want := renovateConfig(t, root)
 
-	own, err := os.ReadFile(filepath.Join("..", "..", "renovate.json"))
+	own, err := xos.ReadFile(filepath.Join("..", "..", "renovate.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -330,7 +332,7 @@ func TestSharedConfigPinned(t *testing.T) {
 
 		rules.Fix(t.Context(), root, rules.FixOptions{Policy: withRepository()})
 
-		data, err := os.ReadFile(filepath.Join(root, ".limen", "renovate.json"))
+		data, err := xos.ReadFile(filepath.Join(root, ".limen", "renovate.json"))
 		if err != nil || string(data) != limen.CanonicalRenovatePreset {
 			t.Errorf("%s: fix must write the canonical file (err %v)", name, err)
 		}
@@ -442,7 +444,7 @@ func TestRenovateRule(t *testing.T) {
 		t.Errorf("fix on a compliant hand-edited file: %s (%s), want none", o.Action, o.Message)
 	}
 
-	got, readErr := os.ReadFile(filepath.Join(root, "renovate.json"))
+	got, readErr := xos.ReadFile(filepath.Join(root, "renovate.json"))
 	if readErr != nil || string(got) != handEdited["renovate.json"] {
 		t.Errorf("fix must leave a value-identical file untouched, got:\n%s", got)
 	}
@@ -465,7 +467,7 @@ func TestRenovateRule(t *testing.T) {
 		t.Errorf("fix on the raw seed: %s (%s), want merged", o.Action, o.Message)
 	}
 
-	data, err := os.ReadFile(filepath.Join(root, "renovate.json"))
+	data, err := xos.ReadFile(filepath.Join(root, "renovate.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -545,7 +547,7 @@ func TestRenovateRule(t *testing.T) {
 func ignoredAuthorsOf(t *testing.T, root string) []string {
 	t.Helper()
 
-	data, err := os.ReadFile(filepath.Join(root, "renovate.json"))
+	data, err := xos.ReadFile(filepath.Join(root, "renovate.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

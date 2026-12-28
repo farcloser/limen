@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"go.farcloser.world/xos"
 )
 
 // The relock workflow's finish job commits what a project's converge
@@ -37,7 +39,7 @@ func liftStep(t *testing.T, job, marker string) string {
 func liftStepFrom(t *testing.T, workflow, job, marker string) string {
 	t.Helper()
 
-	data, err := os.ReadFile(workflow)
+	data, err := xos.ReadFile(workflow)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +105,7 @@ printf '{"data":{"createCommitOnBranch":{"commit":{"oid":"0123456789abcdef"}}}}'
 	dir := t.TempDir()
 
 	for name, script := range tools {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(script), 0o700); err != nil {
+		if err := xos.WriteFile(filepath.Join(dir, name), []byte(script), 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -180,7 +182,7 @@ func convergeRepo(t *testing.T, declared string) string {
 			t.Fatal(err)
 		}
 
-		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		if err := xos.WriteFile(path, []byte(content), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -242,7 +244,7 @@ func downloadConverge(t *testing.T, temp string, document []byte) {
 		t.Fatal(err)
 	}
 
-	if err := os.WriteFile(filepath.Join(temp, "converge", "converge.json"), document, 0o600); err != nil {
+	if err := xos.WriteFile(filepath.Join(temp, "converge", "converge.json"), document, 0o600); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -292,7 +294,7 @@ func runCommitStep(t *testing.T, script, tools, repo, temp string) (failed bool,
 	payload := filepath.Join(temp, "payload.json")
 	stepFile := filepath.Join(temp, "step.sh")
 
-	if err := os.WriteFile(stepFile, []byte(script), 0o600); err != nil {
+	if err := xos.WriteFile(stepFile, []byte(script), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -309,7 +311,7 @@ func runCommitStep(t *testing.T, script, tools, repo, temp string) (failed bool,
 		t.Fatalf("the step did not run: %v", runErr)
 	}
 
-	data, readErr := os.ReadFile(payload)
+	data, readErr := xos.ReadFile(payload)
 	if readErr != nil {
 		return runErr != nil, string(out), committed{}
 	}
@@ -778,7 +780,7 @@ func TestConvergeCollectsWhatTheCommitStepReads(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		if err := xos.WriteFile(path, []byte(content), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -788,7 +790,7 @@ func TestConvergeCollectsWhatTheCommitStepReads(t *testing.T) {
 	}
 
 	collectFile := filepath.Join(collected, "collect.sh")
-	if err := os.WriteFile(
+	if err := xos.WriteFile(
 		collectFile,
 		[]byte(liftStep(t, "converge", "name: Collect what it changed")),
 		0o600,
@@ -800,7 +802,7 @@ func TestConvergeCollectsWhatTheCommitStepReads(t *testing.T) {
 		"PATH=" + tools + string(os.PathListSeparator) + os.Getenv("PATH"), "RUNNER_TEMP=" + collected,
 	}, "bash", "--noprofile", "--norc", "-eo", "pipefail", collectFile)
 
-	document, err := os.ReadFile(filepath.Join(collected, "converge", "converge.json"))
+	document, err := xos.ReadFile(filepath.Join(collected, "converge", "converge.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -857,7 +859,7 @@ func TestConvergeIsDecidedByTheTree(t *testing.T) {
 					t.Fatal(err)
 				}
 
-				if err := os.WriteFile(path, []byte("x\n"), 0o600); err != nil {
+				if err := xos.WriteFile(path, []byte("x\n"), 0o600); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -869,7 +871,7 @@ func TestConvergeIsDecidedByTheTree(t *testing.T) {
 			}
 
 			stepFile, output := filepath.Join(temp, "step.sh"), filepath.Join(temp, "output")
-			if err := os.WriteFile(stepFile, []byte(script), 0o600); err != nil {
+			if err := xos.WriteFile(stepFile, []byte(script), 0o600); err != nil {
 				t.Fatal(err)
 			}
 
@@ -885,7 +887,7 @@ func TestConvergeIsDecidedByTheTree(t *testing.T) {
 				stepFile,
 			)
 
-			written, err := os.ReadFile(output)
+			written, err := xos.ReadFile(output)
 			if err != nil && !errors.Is(err, os.ErrNotExist) {
 				t.Fatal(err)
 			}

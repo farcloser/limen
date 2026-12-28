@@ -9,8 +9,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"time"
+
+	"go.farcloser.world/xos"
 )
 
 // ErrFetch is a download that did not land: a definitive refusal, or
@@ -87,7 +88,7 @@ func once(ctx context.Context, url, file string) (string, error) {
 		return "", fmt.Errorf("%w: GET %s: HTTP %d%s", ErrFetch, url, resp.StatusCode, answeredBy(req, resp))
 	}
 
-	out, err := os.Create(file) // #nosec G304 -- a path the caller built under its own temporary directory.
+	out, err := xos.Create(file) // #nosec G304 -- a path the caller built under its own temporary directory.
 	if err != nil {
 		return "", fmt.Errorf("%w: %s: %w", ErrFetch, file, err)
 	}

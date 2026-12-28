@@ -4,10 +4,11 @@
 package github_test
 
 import (
-	"os"
 	"strconv"
 	"strings"
 	"testing"
+
+	"go.farcloser.world/xos"
 
 	"github.com/farcloser/limen/internal/github"
 )
@@ -62,7 +63,7 @@ func TestOrgReposPaginates(t *testing.T) {
 			len(repos), total)
 	}
 
-	log, err := os.ReadFile(logPath)
+	log, err := xos.ReadFile(logPath)
 	if err != nil {
 		t.Fatalf("reading call log: %v", err)
 	}

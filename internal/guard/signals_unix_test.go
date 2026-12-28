@@ -15,6 +15,8 @@ import (
 	"testing"
 	"time"
 
+	"go.farcloser.world/xos"
+
 	"github.com/farcloser/limen/internal/guard"
 )
 
@@ -61,7 +63,7 @@ func startGuard(t *testing.T, part string, env ...string) (*guardProcess, int) {
 
 	name := filepath.Join(t.TempDir(), "output")
 
-	output, err := os.Create(name)
+	output, err := xos.Create(name)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +126,7 @@ func startGuard(t *testing.T, part string, env ...string) (*guardProcess, int) {
 func (started *guardProcess) read(t *testing.T) string {
 	t.Helper()
 
-	written, err := os.ReadFile(started.output)
+	written, err := xos.ReadFile(started.output)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,7 +204,7 @@ func TestARequestToQuitGoesToTheWholeGroup(t *testing.T) {
 				t.Errorf("want the parent's answer, once:\n%.2000s", written)
 			}
 
-			answered, err := os.ReadFile(childAnswer)
+			answered, err := xos.ReadFile(childAnswer)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -460,7 +462,7 @@ func TestAGuardDoesNotWaitForAProcessThatLeftTheGroup(t *testing.T) {
 				t.Errorf("result = %+v, err = %v", result, err)
 			}
 
-			written, err := os.ReadFile(output.Name())
+			written, err := xos.ReadFile(output.Name())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -473,7 +475,7 @@ func TestAGuardDoesNotWaitForAProcessThatLeftTheGroup(t *testing.T) {
 // cancelOnceWritten cancels a context when a file has its first line.
 func cancelOnceWritten(ctx context.Context, cancel context.CancelFunc, name string) {
 	for ctx.Err() == nil {
-		if written, err := os.ReadFile(name); err == nil && bytes.Contains(written, []byte("\n")) {
+		if written, err := xos.ReadFile(name); err == nil && bytes.Contains(written, []byte("\n")) {
 			cancel()
 		}
 

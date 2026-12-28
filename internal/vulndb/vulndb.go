@@ -14,6 +14,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"go.farcloser.world/xos"
+
 	"github.com/farcloser/limen/internal/fetch"
 )
 
@@ -76,7 +78,7 @@ func Fetch(ctx context.Context, source, dir string) (string, error) {
 		return "", fmt.Errorf("%s: %w", abs, err)
 	}
 
-	if err = os.Rename(unpacked, abs); err != nil {
+	if err = xos.Rename(unpacked, abs); err != nil {
 		return "", fmt.Errorf("%s: %w", abs, err)
 	}
 
@@ -123,7 +125,7 @@ func unpackFile(entry *zip.File, target string) error {
 	defer func() { _ = src.Close() }()
 
 	// #nosec G304 -- target is under the staging directory, checked by IsLocal.
-	out, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, filePermissions)
+	out, err := xos.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, filePermissions)
 	if err != nil {
 		return fmt.Errorf("%s: %w", target, err)
 	}
