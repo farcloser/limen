@@ -1286,3 +1286,86 @@ refusal is the verdict at once.
 
 **Lifts when** gh fails with the cause when it cannot build a verifier the bundle needs, or
 builds it again itself. Not reported upstream.
+
+## goldmark makes a heading of the text above a table, and puts it after the table
+
+**Symptom.** A walk of goldmark's tree meets a table before the text written above it, when
+a line of `-` or `=` follows the table:
+
+```markdown
+one [a](1.md)
+| two [b](2.md) |
+|---|
+---
+```
+
+GitHub renders a paragraph, the table, then a rule. goldmark's tree has the table first,
+then a heading made of the first line: a walk meets the link `2.md` before `1.md`, out of
+the order the document writes them in.
+
+**Cause.** The table extension makes its table when the paragraph that holds it closes, and
+inserts it right after that paragraph
+([extension/table.go](https://github.com/yuin/goldmark/blob/f882e9566eae7e6a4919d028eefe8a1c676d626f/extension/table.go#L161)).
+The last line has by then been taken for the underline of a heading, which stands after
+both; closing, the heading takes what is left of the paragraph as its own text and removes
+the paragraph
+([parser/setext_headings.go](https://github.com/yuin/goldmark/blob/f882e9566eae7e6a4919d028eefe8a1c676d626f/parser/setext_headings.go#L80-L105)).
+
+**Workaround.** farcloser/anchorite, which reports a document's links in the order it writes
+them, sorts them by line after the walk
+([internal/extract/markdown.go](https://github.com/farcloser/anchorite/blob/b96eba73a94416ed0a333dab4e5b27d911b84dfb/internal/extract/markdown.go#L76));
+`TestTheTextAboveATable` holds it
+([bounded_test.go](https://github.com/farcloser/anchorite/blob/b96eba73a94416ed0a333dab4e5b27d911b84dfb/cmd/anchorite/bounded_test.go#L128)).
+
+**Lifts when** goldmark's tree has the text above a table before the table; then the sort
+goes, and this entry with it. Reported upstream by others
+(https://github.com/yuin/goldmark/issues/641), open.
+
+## goldmark leaves the `\r` of a CR LF on the line above a table
+
+**Symptom.** In a document whose lines end with CR LF, the line above a table keeps its
+`\r`. Of the three lines `www.farcloser.world_`, `t` and `|-`, the paragraph above the
+table holds `www.farcloser.world_\r`; the same lines ended with LF give
+`www.farcloser.world_`. An inline parser that looks at what ends a line reads the two
+otherwise.
+
+**Cause.** The table extension takes one byte off the end of that line,
+`last.Stop = last.Stop - 1 // trim last newline(\n)`
+([extension/table.go](https://github.com/yuin/goldmark/blob/f882e9566eae7e6a4919d028eefe8a1c676d626f/extension/table.go#L166)):
+of `\r\n` the `\r` stays.
+
+**Workaround.** anchorite's parser of bare addresses drops a `\r` that ends a line before it
+reads the line
+([internal/extract/bare.go](https://github.com/farcloser/anchorite/blob/b96eba73a94416ed0a333dab4e5b27d911b84dfb/internal/extract/bare.go#L49));
+the test above holds it.
+
+**Lifts when** goldmark takes the whole line ending off that line; then the trim goes, and
+this entry with it. No issue of goldmark's names it.
+
+## goldmark makes a table of a delimiter row indented by four columns
+
+**Symptom.** A line indented by four spaces, or by a tab, is read as the delimiter row of a
+table:
+
+```markdown
+a |www.farcloser.world/1
+    -|-
+```
+
+GitHub renders one paragraph and no link. goldmark makes a table, and the address is then
+the text of a cell: `anchorite list` reports `http://www.farcloser.world/1`, a link GitHub
+does not make.
+
+**Cause.** `isTableDelim` refuses a line indented by more than three columns
+([extension/table.go](https://github.com/yuin/goldmark/blob/f882e9566eae7e6a4919d028eefe8a1c676d626f/extension/table.go#L70-L73)),
+but the line it is given is a paragraph's, and a paragraph stores each of its lines with
+the leading blanks taken off
+([parser/paragraph.go](https://github.com/yuin/goldmark/blob/f882e9566eae7e6a4919d028eefe8a1c676d626f/parser/paragraph.go#L40)):
+the test never sees the indent.
+
+**Workaround.** None: anchorite reads such a document as goldmark does, and its design
+records it
+([docs/design.md, F27](https://github.com/farcloser/anchorite/blob/b96eba73a94416ed0a333dab4e5b27d911b84dfb/docs/design.md?plain=1#L606-L608)).
+
+**Lifts when** goldmark tests the indent of the line as the document writes it before it
+reads it as a delimiter row. No issue of goldmark's names it.
