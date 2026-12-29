@@ -17,9 +17,9 @@ branches in its own worktrees. The human's branches are the human's.
   a branch named after the bot
   (`claudio/<YYYYMMDD>-<topic>`: the day it was cut, so a listing reads in date order), one
   topic per branch and per pull request. The worktree keeps the human's checkout untouched
-  and lets tasks run side by side. In a new worktree: `hermetic policy allow
-  .hermetic/policy.yaml` — the policy's record is keyed by path; the tools' links come with
-  the first recipe run.
+  and lets tasks run side by side. A new worktree needs no approval of its own:
+  `hermetic allow`, run once in the clone, covers every working tree of the repository, and
+  a tool is fetched at its first call.
 - **Git is plain `git`.** The rig configures a session's git and ssh ([the bot's
   sandbox](./identity.md#the-bots-sandbox)), so `git fetch`, `push` and `pull` reach GitHub
   as the bot as they are. A network command that fails is broken tooling, reported, never
@@ -229,9 +229,9 @@ The human sets the priorities; the agent measures scope before it moves.
   is how a test that orders goroutines with sleeps stays red on the slowest runner for
   weeks. The exceptions are flakes whose cause is known and whose fix was declined or is
   not ours to make, each in [known upstream bugs](./upstream.md): windows-11-arm's silent
-  exit 4 or 127 ([windows](./windows.md#bash-dies-under-emulation)), an aqua download that
-  stalls with no timeout, a GitHub `503` on a link that outlasts the links lane's re-check,
-  a macOS job GitHub cancels for want of a runner. Each is rerun, and named on the pull
+  exit 4 or 127 ([windows](./windows.md#bash-dies-under-emulation)), a GitHub `503` on a
+  link that outlasts the links lane's re-check, a macOS job GitHub cancels for want of a
+  runner. Each is rerun, and named on the pull
   request.
 - **Scratch is scratch.** `AUDIT.md` and its kind hold notes to be judged; what survives
   becomes code, tests or book prose. They live under `_scratch/` at the repository root,
@@ -243,7 +243,7 @@ The human sets the priorities; the agent measures scope before it moves.
 - **Exact values are researched, never recalled.** A version, a git ref, a checksum, license
   text: fetched live, resolved by the pinning tool, or copied from the repository; a
   placeholder only when it truly cannot be had, said as such. A model's memory is months
-  stale and sounds sure; a remembered `aqua-registry` ref once broke every install.
+  stale and sounds sure; a remembered ref once broke every install.
 - **A claim rests on a command that ran.** An empty grep is evidence of an absence only if
   the grep succeeded: a shell that rejected a flag or expanded a glob to nothing prints the
   same empty output as a clean tree. The exit status is read before silence is reported as
@@ -251,5 +251,6 @@ The human sets the priorities; the agent measures scope before it moves.
 - **Doctrine can lose the argument, never silently.** A fix or a design is checked against
   the book first. Contradicting it is allowed, since doctrine evolves, but the conflict is
   named, argued and decided, not discovered: installing tools eagerly once fixed a real CI
-  bug while quietly defeating aqua's lazy pulls, which the book argues at length; naming the
+  bug while quietly defeating the fetch of a tool at its first call, which the book argues at
+  length; naming the
   conflict would have surfaced the better fix at once.

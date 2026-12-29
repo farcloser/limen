@@ -63,63 +63,48 @@ var CanonicalLycheeToml string
 //go:embed .limen/lint-go.yaml
 var CanonicalLintGo string
 
-// CanonicalAquaYAML is the manifest limen seeds into a bootstrapped
-// repository, .hermetic/hermetic.yaml, which hermetic resolves. It and its
-// aqua-checksums.json are a per-project starting point (the repo evolves its
-// own pinned set from there); policy.yaml and .limen/hermetic-registry.yaml are
-// the canonical policy/registry, identical in every repo. Embedding a
-// matching manifest and aqua-checksums.json together means a freshly
-// bootstrapped repo passes the aqua check offline — `hermetic i` only
-// installs the tools, it is not needed to make the files valid. See
-// book/tooling.md.
+// CanonicalTools is the tool set every repository gets from limen,
+// .limen/hermetic.toml, and CanonicalToolsLock what hermetic resolved it to:
+// both content-pinned, so the set moves with limen's releases and a project's
+// own manifest only includes it. See book/tooling.md.
 //
-//go:embed .hermetic/hermetic.yaml
-var CanonicalAquaYAML string
+//go:embed .limen/hermetic.toml
+var CanonicalTools string
 
-// CanonicalAquaChecksums is the checksums file matching CanonicalAquaYAML —
-// seeded together so a fresh bootstrap is compliant offline (see above).
+// CanonicalToolsLock is the lock of CanonicalTools.
 //
-//go:embed .hermetic/aqua-checksums.json
-var CanonicalAquaChecksums string
+//go:embed .limen/hermetic.lock
+var CanonicalToolsLock string
 
-// CanonicalAquaPolicy is the policy, content-pinned in every repo (see above).
+// CanonicalProjectTools is the manifest a bootstrapped repository starts
+// from, .hermetic/hermetic.toml: the include of the canonical set, and limen
+// itself. It is the project's own after the seed. Its lock is not seeded:
+// only hermetic writes a lock.
 //
-//go:embed .hermetic/policy.yaml
-var CanonicalAquaPolicy string
-
-// CanonicalAquaRegistry is the local aqua registry, content-pinned in every repo (see above).
-//
-//go:embed .limen/hermetic-registry.yaml
-var CanonicalAquaRegistry string
-
-// CanonicalAquaPackages is the canonical tool set every repository's aqua.yaml
-// imports, content-pinned at .limen/hermetic.yaml: its pins move with limen
-// releases, so a limen bump never changes the manifest's own package list.
-//
-//go:embed .limen/hermetic.yaml
-var CanonicalAquaPackages string
+//go:embed .hermetic/hermetic.toml
+var CanonicalProjectTools string
 
 // The .github pieces are embedded individually, not by glob, because the
 // directory deliberately mixes two regimes (see book/mandatory-files.md):
-// content-pinned limen machinery (the checksum-update workflow and the
+// content-pinned limen machinery (the relock workflow and the
 // setup-hermetic action — a WRITE workflow's hardening must never drift) versus
 // seeded-once project property (ci/release workflows, renovate config).
 // Adding a canonical workflow means adding it to the right list here — the
 // pin/seed decision stays explicit and reviewable.
 
-// CanonicalWorkflowUpdateAquaChecksum is the thin caller of the checksum
-// workflow, content-pinned in every repository but for its `uses:` reference,
-// the reusable workflow at a commit of farcloser/limen that Renovate moves;
+// CanonicalWorkflowRelock is the thin caller of the relock workflow,
+// content-pinned in every repository but for its `uses:` reference, the
+// reusable workflow at a commit of farcloser/limen that Renovate moves;
 // limen's own copy, embedded here, calls it locally.
 //
-//go:embed .github/workflows/update-aqua-checksum.yaml
-var CanonicalWorkflowUpdateAquaChecksum string
+//go:embed .github/workflows/relock.yaml
+var CanonicalWorkflowRelock string
 
-// CanonicalActionSetupAqua is the composite action every canonical workflow
-// bootstraps hermetic with — content-pinned.
+// CanonicalActionSetupHermetic is the composite action every canonical
+// workflow installs hermetic with — content-pinned.
 //
 //go:embed .github/actions/setup-hermetic/action.yaml
-var CanonicalActionSetupAqua string
+var CanonicalActionSetupHermetic string
 
 // CanonicalActionWindowsCacheImage is the composite action the canonical CI
 // workflow keeps its Windows caches in — content-pinned.
@@ -193,7 +178,7 @@ const CanonicalClaudeSeed = "@AGENTS.md\n"
 // .limen/just/ are the shared, content-pinned modules (see JustModules); a
 // project's own recipes live in the root .justfile, which is neither embedded
 // nor pinned. The directory also holds non-module config that lives here to
-// declutter the repo root (.shellcheckrc, .yamlfmt, hermetic-registry.yaml) —
+// declutter the repo root (.shellcheckrc, .yamlfmt, hermetic.toml) —
 // those are embedded by name above and are not just modules, so JustModules
 // ignores them.
 //

@@ -26,18 +26,18 @@ can clear, and the first rule `limen` enforces.
 `README`, `README.md`, `README.txt`) so a repo is not failed on a technicality, but
 **`README.md` and a bare `LICENSE` are the canonical names**.
 
-Every repository also pins its build and CI tooling through aqua — equally mandatory, with
-its own chapter, [project tooling](./tooling.md) — and keeps its GitHub settings at the
+Every repository also pins its build and CI tooling through hermetic — equally mandatory,
+with its own chapter, [project tooling](./tooling.md) — and keeps its GitHub settings at the
 baseline: [GitHub settings](./github.md).
 
 You do not hand-create these files: `limen bootstrap <path>` scaffolds a new repository with
 all of them, and `limen fix` brings an existing one up to the baseline — writing what is
 missing, resetting the content-pinned files, and merging the baseline into the subset files
-(`.gitignore`'s patterns, `.hermetic/hermetic.yaml`, the root `.justfile`'s import line) without
-discarding a repo's own additions. What it cannot fix safely — a disallowed `LICENSE`, a
-manifest it cannot parse — is reported for a human to resolve, and so is what it cannot
-know: a missing `LICENSE` and a missing `.repository.yaml` are never made up. `bootstrap`
-is told both, the license by `-license` and what the repository is by `-description`
+(`.gitignore`'s patterns, the root `.justfile`'s import line) without discarding a repo's
+own additions. What it cannot fix safely — a disallowed `LICENSE`, a tools manifest that
+lacks the baseline's include — is reported for a human to resolve, and so is what it cannot
+know: a missing `LICENSE` and a missing `.repository.yaml` are never made up. `bootstrap` is
+told both, the license by `-license` and what the repository is by `-description`
 (`-homepage`, `-topics`), and refuses to start without a description.
 
 ### Onboarding an existing repository
@@ -276,7 +276,7 @@ of its own:
 | `.limen/just/*.just` | The **shared recipe baseline**: `main.just` mounts the `do` tree, sets the hermetic environment and carries the orientation recipes (`default`, `info`); under `do` sit `build`, `tools`, `lint`, `security`, `test`, `perf`, `fix`, each a `mod`, plus `release` imported flat so it can take a tag argument. | Content-pinned: **every `*.just` under `.limen/just/`** matches the canonical exactly, and a `*.just` there that is no canonical module (one an earlier limen shipped and later renamed) fails and is removed by `limen fix`: the directory is limen's alone. |
 
 `.limen/` also parks the non-recipe canonical configs (`.limen/.shellcheckrc`,
-`.limen/.yamlfmt`, `.limen/lint-go.yaml`, `.limen/hermetic-registry.yaml`, `.limen/hermetic.yaml`,
+`.limen/.yamlfmt`, `.limen/lint-go.yaml`, `.limen/hermetic.toml` and its lock,
 `.limen/lychee.toml`), each governed by its own rule ([linting](./linting.md),
 [tooling](./tooling.md), [link checking](#link-checking--limenlycheetoml)), not the
 `.justfile` content-pin.
@@ -287,14 +287,16 @@ recipe lives under `do` (`just do tools add …`, `just do lint go`, `just do se
 links`, `just do fix yaml`), which frees the top level: a project defines its own `just
 lint` or `just test` with no collision, as this repository does, aggregating the `do::`
 recipes CI runs. Invoking a module bare runs its **`default`**, the curated set that applies
-safely to every repository: `just do lint` runs `limen`, `just`, `aqua`, `yaml`, `shell`,
-`dockerfile`, `commits`; `just do fix` runs `limen`, `just`, `yaml`, `aqua`. A recipe
+safely to every repository: `just do lint` runs `limen`, `just`, `tools`, `yaml`, `shell`,
+`dockerfile`, `commits`; `just do fix` runs `limen`, `just`, `yaml`. A recipe
 belongs in a default only when it passes vacuously where it does not apply: `shell` and
 `dockerfile` discover their targets and no-op without any, while recipes that need a
 language toolchain (`go`, `rust`) are named explicitly. Bare `just do test` refuses — every
 test is language-bound — so each project declares `lint` and `test` aggregates in the root
-`.justfile`, which is what CI runs. `just do lint aqua` (so the bare `just do lint`) needs
-the network; on drift it reports and leaves the file, and `just do fix aqua` regenerates it.
+`.justfile`, which is what CI runs. `just do lint tools` (so the bare `just do lint`) needs
+the network: hermetic resolves every tool again from its source, holds it to the lock and
+writes nothing. It has no fixing twin: a lock that no longer matches its manifest runs no
+recipe at all, and `hermetic lock`, typed, is its repair.
 **All customization goes in the root `.justfile`; the shared `.limen/just/` modules are
 locked.**
 
@@ -314,15 +316,14 @@ The `.github` surface mixes two regimes, and the split is the point:
 
 | File | Regime | Why |
 |------|--------|-----|
-| `.github/workflows/update-aqua-checksum.yaml` | **Content-pinned caller** | A thin caller of limen's reusable `limen-update-aqua-checksum.yaml` at a commit of `farcloser/limen` (`uses: farcloser/limen/.github/workflows/limen-update-aqua-checksum.yaml@<sha> # vX.Y.Z`): the triggers, the permissions and that one line, which Renovate moves with the limen pin in the same pull request. The steps, a *write-capable* workflow whose hardening (no `pull_request_target`, no secrets near branch-controlled code, env-only branch names) must never drift, live in limen, so a change to them reaches a repository as that one-line bump in Renovate's own commit, never as a workflow file the fix-up has to write, which the run's token may not. |
-| `.github/actions/setup-hermetic/action.yaml` | **Content-pinned** | The composite action every canonical workflow bootstraps hermetic with, verified against its release's `checksums.txt` (whose sha256 is pinned beside the version) and GitHub's build provenance, then authorizes the committed policy, links the pins and exports `HERMETIC_CONFIG` as the checkout's manifest, so a later step resolves the repository's pins from any working directory; its pins and verification are the supply-chain floor. |
-| `.github/actions/cache/action.yaml` | **Content-pinned** | The composite action every canonical job keeps its caches with, in three calls (`attach` before setup-hermetic, `restore` right after setup-hermetic, `save` at the end): hermetic's store and the Go caches as files on Linux and macOS, the Windows cache image on Windows; one key scheme and one save rule (on `main`, on a miss) for every job ([github](./github.md#cache-budget)). |
-| `.github/actions/windows-cache-image/action.yaml` | **Content-pinned** | The Windows half of the cache action, called by it: one NTFS disk image holding the Go caches, hermetic's root and the linter cache, cached as one file and attached at `C:\vcache` with a Defender exclusion ([windows](./windows.md#caches-on-the-windows-runners)). |
+| `.github/workflows/relock.yaml` | **Content-pinned caller** | A thin caller of limen's reusable `limen-relock.yaml` at a commit of `farcloser/limen` (`uses: farcloser/limen/.github/workflows/limen-relock.yaml@<sha> # vX.Y.Z`): the triggers, the permissions and that one line, which Renovate moves with the limen pin in the same pull request. The steps, a *write-capable* workflow whose hardening (no `pull_request_target`, no secrets near branch-controlled code, env-only branch names) must never drift, live in limen, so a change to them reaches a repository as that one-line bump in Renovate's own commit, never as a workflow file the fix-up has to write, which the run's token may not. |
+| `.github/actions/setup-hermetic/action.yaml` | **Content-pinned** | The composite action every canonical workflow bootstraps hermetic with, verified against its release's `checksums.txt` (whose sha256 is pinned beside the version) and GitHub's build provenance, then allows the checkout, which links the names of its tools, and exports `HERMETIC_PROJECT` as the checkout, so a later step resolves the repository's tools from any working directory, each fetched at its first call and held to the committed lock; its pins and verification are the supply-chain floor. |
+| `.github/actions/cache/action.yaml` | **Content-pinned** | The composite action every canonical job keeps its caches with, in three calls (`attach` before setup-hermetic, `restore` right after setup-hermetic, `save` at the end): the tools as hermetic downloaded them, as files on every system and keyed by the two lock files; the Go caches as files on Linux and macOS, in the Windows cache image on Windows; one key scheme and one save rule (on `main`, on a miss) for every job ([github](./github.md#cache-budget)). |
+| `.github/actions/windows-cache-image/action.yaml` | **Content-pinned** | The Windows half of the cache action, called by it: one NTFS disk image holding the Go caches and the linter cache, cached as one file and attached at `C:\vcache` with a Defender exclusion ([windows](./windows.md#caches-on-the-windows-runners)). |
 | `.github/workflows/ci.yaml` | **Seeded once** | Projects add to CI (jobs, runners, services), so the file is theirs; the shared lanes are not in it. The seed carries two jobs: `limen`, which calls limen's reusable `limen-verify.yaml` at a commit of `farcloser/limen` (optionally with its own runner list as the `os` input, and `submodules` when the tests read fixtures from one), and `gate`, the one required check, which needs `limen` and every project job. The file is the project's but for that one `uses:` line: `check` fails one still calling a local copy, `fix` rewrites the line to the release's commit, and Renovate moves it from there; fix notes when the file does not call `limen-verify.yaml` at all. A local copy of `limen-verify.yaml`, from before the lanes were called at a commit, is a stray `fix` removes. |
 | `.github/workflows/security.yaml` | **Content-pinned caller** | The scans' lane, apart from `ci.yaml`: a thin caller of limen's reusable `limen-security.yaml`, which runs the project's `just security` on one linux leg on every push and pull request and once a day, since the database a scan judges against moves without a push, plus the `security` job that asserts the called one, the one check the ruleset requires, so a new advisory reddens `security`, never `gate`. What a project adds is a scan, in its `security` recipe. |
 | `.github/workflows/caches.yaml` | **Content-pinned caller** | The cache budget's keeper: a thin caller of limen's reusable `limen-caches.yaml`, which after each `ci` run on the default branch, and once a day, keeps one generation per cache key there and deletes the superseded ones ([github](./github.md#cache-budget)). The one caller granting `actions: write`. |
-| `pins.yaml` | **Optional, the project's own**; judged by the `pins` rule when present | The artifacts a build fetches by hand, pinned by digest, declared once and read back by the build; Renovate moves the version through the shared preset and `limen pins refresh` brings the digest along ([tooling](./tooling.md#pinned-artifacts-beyond-aqua-pinsyaml)). |
-| `.limen/renovate.json` | **Content-pinned** | The canonical Renovate configuration: cooldowns, groups, the managers for `pins.yaml` and the Go-built tools, the dashboard. Carried byte for byte like the rest of `.limen/`, so a fix reaches every repository with its limen bump, in that pull request's diff, and Renovate reads it from the repository itself. |
+| `.limen/renovate.json` | **Content-pinned** | The canonical Renovate configuration: cooldowns, groups, the managers for the tools' manifests and the Go-built tools, the dashboard. Carried byte for byte like the rest of `.limen/`, so a fix reaches every repository with its limen bump, in that pull request's diff, and Renovate reads it from the repository itself. |
 | `renovate.json` | **Seeded once**; three things maintained by the `renovate` rule | The project's Renovate config, which extends the canonical preset by the repository's own name (`local>owner/name//.limen/renovate`); the rule's section below. |
 | `.github/workflows/release.yaml` | **Seeded once, conditionally**: only where a `.release-go.yaml` exists; a **content-pinned caller** where it calls a release lane of limen's, `limen-release-apple.yaml` or `limen-release-matrix.yaml` | Releasing is opt-in by carrying a goreleaser config (the gate the `release` recipe enforces); a non-releasing repo gets no dormant workflow that would fail red on a stray tag. Seeded once, so a lane change (the attestation step) reaches a repository that already carries the file only by hand, as its header says. A main package under `cmd/` either is one of its builds or is declared under `commands.unshipped` in `.lint-go.yaml`: the `workflows` rule fails one that is neither, naming the commands ([releasing](./releasing.md)). A project on the Apple release lane or the matrix release lane declares it by pointing the file's `uses:` at the lane, after which the file is a thin caller like the three above, reset around its reference ([releasing](./releasing.md)). |
 | `.github/release.yml` | **Content-pinned** | How GitHub groups the release notes it writes from the merged pull requests' titles: breaking changes and changes (dependency bumps and `internal` left out). Every tag has a release page, so every repository carries it. Where a `.release-go.yaml` exists, its `changelog:` section (`use: github-native`) and, where the release makes archives, its `sboms:` section (one SBOM per archive by the toolset's syft), and its `signs:` section (the keyless signature over `checksums.txt`, through `just do release-sign`) are pinned with it, the three parts of that file that are limen's ([releasing](./releasing.md)). |
@@ -383,11 +384,11 @@ transfer or a fork) and leaves unenforced with no origin to read; `forkProcessin
 `gitIgnoredAuthors` array. A `description` entry still word for word an earlier seed's text
 is replaced by the current seed's; one the project edited is its own. A file whose values
 comply is left byte for byte, whatever its key order or escaping, so a hand-edited config
-does not come back re-serialized in every branch the checksum workflow runs `limen fix` on.
+does not come back re-serialized in every branch the relock workflow runs `limen fix` on.
 
 `gitIgnoredAuthors` is the load-bearing one. Renovate treats a commit by an author it does
-not know as a human edit and stops rebasing that branch, and the `update-aqua-checksum`
-workflow commits onto every aqua-bump branch with the run's own token, as
+not know as a human edit and stops rebasing that branch, and the `relock`
+workflow commits onto Renovate's branches with the run's own token, as
 `41898282+github-actions[bot]@users.noreply.github.com` ([tooling](./tooling.md)). The
 seed carries that address, `check` fails a file without it, and `fix` adds it first in the
 array, keeping whatever else the project lists.
@@ -397,32 +398,33 @@ array, keeping whatever else the project lists.
 Every repository declares the Go-built tools the shared recipes run as `tool` directives in
 `.limen/tools/go.mod`, a module of its own, so each is compiled by the repository's pinned
 toolchain without the tools' dependency graph entering the project's `go.mod` and every
-consumer's. Four are required everywhere — `git-validation`, `godolint`, `dot`, `yamlfmt` — a
-repository whose root carries a `go.mod` adds the Go-source analyzers `deadcode`, `govulncheck`,
-`go-licenses` and the test runner `gotestsum`. A `tool` directive in the project's own `go.mod` fails the rule. The reasoning is
-in [tooling](./tooling.md#go-built-tools-are-gomod-tools). `limen fix` creates
+consumer's. Four are required everywhere — `git-validation`, `godolint`, `dot`, `yamlfmt` —
+a repository whose root carries a `go.mod` adds the Go-source analyzers `deadcode`,
+`govulncheck`, `go-licenses` and the test runner `gotestsum`. A `tool` directive in the
+project's own `go.mod` fails the rule. The reasoning is in
+[tooling](./tooling.md#go-built-tools-are-gomod-tools). `limen fix` creates
 `.limen/tools/go.mod` (module path `<module>/tools` and the root's `go` directive in a Go
-repository; `tools` and the aqua-pinned `go` elsewhere), adds a missing directive with `go -C
-.limen/tools get -tool <pkg>@<version>` followed by `go -C .limen/tools mod tidy`, and moves
-the directives out of the root `go.mod`, tidying it: the project's own go into `.limen/tools/go.mod`
-first, each at the version the root requires for its module, and leave the root only once they
-are there; the baseline's are removed, since the tools module declares them. A directive whose
-package no `require` provides (the root module's own) cannot be built from another module: the
-rule ends as an advisory naming it and the root keeps every directive. When the pinned `go` or
-the network is unavailable, the rule ends as an advisory and keeps nothing of the step that
-failed: the remedy is `limen fix` again, and no command run by hand, which would leave the
-module without the requirements `fix` raises after the directive
-([tooling](./tooling.md#go-built-tools-are-gomod-tools)). The version is the one
-limen's own `.limen/tools/go.mod` (or `.limen/tools/<name>/go.mod`, for an isolated tool)
-requires in the running release, never `@latest`, which would make what a repository receives
-depend on the day `fix` ran; Renovate bumps it from there. That version is also a floor: a
-required tool declared below it fails the rule, and `fix` raises it
+repository; `tools` and the `go` the manifest pins elsewhere), adds a missing directive with
+`go -C .limen/tools get -tool <pkg>@<version>` followed by `go -C .limen/tools mod tidy`,
+and moves the directives out of the root `go.mod`, tidying it: the project's own go into
+`.limen/tools/go.mod` first, each at the version the root requires for its module, and leave
+the root only once they are there; the baseline's are removed, since the tools module
+declares them. A directive whose package no `require` provides (the root module's own)
+cannot be built from another module: the rule ends as an advisory naming it and the root
+keeps every directive. When the pinned `go` or the network is unavailable, the rule ends as
+an advisory and keeps nothing of the step that failed: the remedy is `limen fix` again, and
+no command run by hand, which would leave the module without the requirements `fix` raises
+after the directive ([tooling](./tooling.md#go-built-tools-are-gomod-tools)). The version is
+the one limen's own `.limen/tools/go.mod` (or `.limen/tools/<name>/go.mod`, for an isolated
+tool) requires in the running release, never `@latest`, which would make what a repository
+receives depend on the day `fix` ran; Renovate bumps it from there. That version is also a
+floor: a required tool declared below it fails the rule, and `fix` raises it
 ([tooling](./tooling.md#go-built-tools-are-gomod-tools)). A release carries those `go.mod`
-files because its build copies them in first; a development build carries none and refuses to
-seed. The modules sit under `.limen/`, beside the canonical files, and are the project's own all
-the same: `fix` seeds a missing one and never overwrites what is there. The directory is
-dotted so that `./...`, ripgrep and the
-editors skip it, and so that `tools` is a project's to name.
+files because its build copies them in first; a development build carries none and refuses
+to seed. The modules sit under `.limen/`, beside the canonical files, and are the project's
+own all the same: `fix` seeds a missing one and never overwrites what is there. The
+directory is dotted so that `./...`, ripgrep and the editors skip it, and so that `tools` is
+a project's to name.
 
 ### The `tracked` rule — no canonical file ignored by git
 
@@ -443,12 +445,11 @@ puts one on `PATH`. A bare `golangci-lint`, `godolint`, `govulncheck` (any of th
 command position — opening a line, after a shell separator, after `if`, `exec`, `time` or
 another word that takes a command, or as a `run:` step — in the project's own `.justfile`,
 under `hack/` or `scripts/`, or in a workflow or composite action under `.github/` runs
-whatever `PATH` holds: on a laptop, a stale aqua shim another project left in the shared bin
-directory, which aqua resolves against this repository's manifest and refuses; on a clean
-machine, nothing. The rule fails every such line, naming it; `limen fix` reports the same as
-an advisory, since the line is the project's to rewrite: `just do lint go` or `just do fix
-go`, which build the tool, or `.build/tools/<name>` after one of them. The canonical `.limen/`
-recipes are not scanned: they are content-pinned.
+whatever `PATH` holds: the tool where an earlier recipe happened to build it, and on a clean
+checkout, nothing. The rule fails every such line, naming it; `limen fix` reports the same
+as an advisory, since the line is the project's to rewrite: `just do lint go` or `just do
+fix go`, which build the tool, or `.build/tools/<name>` after one of them. The canonical
+`.limen/` recipes are not scanned: they are content-pinned.
 
 ### The `secrets` rule — a secret stays behind an environment
 

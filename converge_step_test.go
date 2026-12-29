@@ -14,23 +14,23 @@ import (
 	"testing"
 )
 
-// The checksum workflow's finish job commits what a project's converge
+// The relock workflow's finish job commits what a project's converge
 // recipe changed, with a token that can write, from a document made by a job
 // that ran the project's code. Its commit step decides which names reach the
 // branch, and nothing else in the repository runs it: these tests lift the
 // step's script out of the workflow file and run it against repositories and
 // documents made for the purpose, a hostile one's included.
 
-const checksumWorkflow = ".github/workflows/limen-update-aqua-checksum.yaml"
+const relockWorkflow = ".github/workflows/limen-relock.yaml"
 
-// liftStep returns the script of one step of the checksum workflow: the
+// liftStep returns the script of one step of the relock workflow: the
 // `run: |` block of the step of job that holds marker, a line of the step as
 // the file writes it. The file is read by its indentation, a job two spaces
 // in and a step's keys eight.
 func liftStep(t *testing.T, job, marker string) string {
 	t.Helper()
 
-	return liftStepFrom(t, checksumWorkflow, job, marker)
+	return liftStepFrom(t, relockWorkflow, job, marker)
 }
 
 // liftStepFrom is liftStep for any workflow file written the same way.
@@ -82,8 +82,8 @@ func liftStepFrom(t *testing.T, workflow, job, marker string) string {
 // curl is one everywhere: it keeps the payload it was handed and answers as
 // GitHub does a commit that landed. The steps are written for the Linux
 // runner; on macOS two tools they call differ from GNU's (base64 has no -w
-// and decodes a file it is named, mktemp does not read TMPDIR), and a
-// stand-in gives each the GNU behaviour the script asks for.
+// and decodes a file it is named, mktemp does not read TMPDIR, which may be
+// unset), and a stand-in gives each the GNU behaviour the script asks for.
 func stepTools(t *testing.T) string {
 	t.Helper()
 
@@ -97,7 +97,7 @@ printf '{"data":{"createCommitOnBranch":{"commit":{"oid":"0123456789abcdef"}}}}'
 	if runtime.GOOS == "darwin" {
 		tools["base64"] = "#!/bin/sh\n[ \"$1\" = \"-d\" ] && exec /usr/bin/base64 -d\n" +
 			"[ \"$1\" = \"-w0\" ] && shift\n/usr/bin/base64 -i \"$1\" | tr -d '\\n'\n"
-		tools["mktemp"] = "#!/bin/sh\nexec /usr/bin/mktemp -d \"${TMPDIR%/}/step.XXXXXX\"\n"
+		tools["mktemp"] = "#!/bin/sh\ndir=${TMPDIR:-/tmp}\nexec /usr/bin/mktemp -d \"${dir%/}/step.XXXXXX\"\n"
 	}
 
 	dir := t.TempDir()
@@ -111,13 +111,13 @@ printf '{"data":{"createCommitOnBranch":{"commit":{"oid":"0123456789abcdef"}}}}'
 	return dir
 }
 
-// requireRunnerTools skips where the checksum workflow's jobs do not run,
+// requireRunnerTools skips where the relock workflow's jobs do not run,
 // and fails where they would and a tool they call is missing.
 func requireRunnerTools(t *testing.T) {
 	t.Helper()
 
 	if runtime.GOOS == "windows" {
-		t.Skip("the checksum workflow's jobs run on Linux")
+		t.Skip("the relock workflow's jobs run on Linux")
 	}
 
 	for _, tool := range []string{"bash", "git", "jq", "cmp"} {

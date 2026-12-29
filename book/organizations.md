@@ -120,8 +120,8 @@ request is in step 7.
      github.com/<org> and all repos under them`. It is the one entry the installer writes;
      the entries above it are kept by hand, and it leaves them as they are.
    - `./limen-install --status` reads `✓ pins: the root holds this script's`. It reads the
-     root `HERMETIC_ROOT_DIR` names, which under a session is the sessions' own; `env -u
-     HERMETIC_ROOT_DIR ./limen-install --status` reads the human's there. A session can run
+     root `HERMETIC_HOME` names, which under a session is the sessions' own; `env -u
+     HERMETIC_HOME ./limen-install --status` reads the human's there. A session can run
      both, and both then exit non-zero on the nightly job, reported as not loaded while its
      file is in place under `~/Library/LaunchAgents`: that one line is the human's
      terminal's to read.
@@ -147,8 +147,7 @@ request is in step 7.
      in `lint`, with `yq`: the pull request pins it (`just do tools add mikefarah/yq
      <version>`), or `lint` stops at "yq is not runnable". And the seeded `ci.yaml` calls
      the shared lanes on one linux leg, `with: os: '["ubuntu-24.04"]'`, as the sibling's
-     does: the repository ships no code, and the aqua registry packages no `yq` for
-     windows on arm64, where the canonical matrix ends at "yq: command not found";
+     does: the repository ships no code;
    - the profile, `profile/README.md`;
    - `.lint-github.yaml`, with two declarations: the owner roster, which limen goes on
      checking and is no exemption, and the token inventory's, the one check a personal
@@ -174,13 +173,12 @@ request is in step 7.
    next.
 
 10. **limen's Renovate preset learns the name.** The shared preset names our organizations
-    in five rules of `.limen/renovate.json`: the one that proposes an own release as soon as
-    it exists, the two that keep own releases out of the third-party groups, the one
-    that reads a fork's rebuild tag, and the one that reads our pins against the releases
-    alone. An organization missing from them has its releases held
-    for the cooldown in every repository that consumes them, grouped with third parties,
-    a rebuild tag of its own never proposed, and a pin proposed from a tag whose release
-    never came out. One change in limen, and the release that carries it.
+    in four rules of `.limen/renovate.json`: the one that proposes an own release as soon as
+    it exists, the two that keep own releases out of the third-party groups, and the one
+    that reads a fork's rebuild tag. An organization missing from them has its releases held
+    for the cooldown in every repository that consumes them, grouped with third parties, and
+    a rebuild tag of its own never proposed. One change in limen, and the release that
+    carries it.
 
 11. **Repositories.** A new one is created as [any repository is](./github.md#creating-a-repository).
     One that exists elsewhere is transferred, which is the next section.

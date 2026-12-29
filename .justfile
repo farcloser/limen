@@ -14,7 +14,7 @@ default:
 
 lint: build-lint-go do::lint::default do::lint::go::default do::lint::go::deadcode
 fix: build-lint-go do::fix::default do::fix::go::default
-test: do::test::go::unit do::test::go::race do::test::go::cover test-lint-go test-lint-converge test-lint-nilaway test-go-test-module
+test: do::test::go::unit do::test::go::race do::test::go::cover test-lint-go test-lint-converge test-lint-nilaway test-go-test-module test-release-tags-reader
 security: do::security::default
 
 # limen-lint-go is the second binary of limen's release (see .release-go.yaml),
@@ -39,8 +39,6 @@ test-lint-go:
 test-lint-converge:
     #!/usr/bin/env bash
     set -euo pipefail
-    # The pins are this checkout's, wherever the lane runs from.
-    export HERMETIC_CONFIG="${HERMETIC_CONFIG:-$PWD/.hermetic/hermetic.yaml}"
     scratch=$(mktemp -d "${TMPDIR:-/tmp}/lint-converge.XXXXXX")
     out="$scratch.out"
     # Out of the scratch before it goes: Windows does not remove a directory
@@ -152,6 +150,35 @@ test-lint-converge:
     refused "a directory that is GitHub's" "is not a path a derived file may have"
     echo "lint converge: in sync, stale and restored, undeclared, misspelled; a directory changed, short, long and restored, ok"
 
+# The release-tags rule (internal/rules/releasetags.go) knows an anchor or an
+# alias by the name goreleaser's YAML reader scans: letters, digits, `_` and
+# `-`. A goreleaser whose reader takes more in a name builds what the rule
+# passes, so this fails at the bump that brings one: the pinned goreleaser
+# must accept a plain name, the control, and refuse one with a dot in it.
+test-release-tags-reader:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    scratch=$(mktemp -d "${TMPDIR:-/tmp}/release-tags-reader.XXXXXX")
+    trap 'rm -rf "$scratch"' EXIT
+    config() { printf '%s\n' 'version: 2' 'builds:' '  - main: .' '    goos: [linux]' "    tags: &$1 [netgo]" > "$scratch/$1.yaml"; }
+    config t
+    config t.x
+    if ! goreleaser check --config "$scratch/t.yaml" > "$scratch/out" 2>&1; then
+        echo "goreleaser refuses an anchor named t, want it accepted" >&2
+        cat "$scratch/out" >&2
+        exit 1
+    fi
+    if goreleaser check --config "$scratch/t.x.yaml" > "$scratch/out" 2>&1; then
+        echo "goreleaser accepts an anchor named t.x: the rule's pattern (indirection, internal/rules/releasetags.go) must take the names this reader takes" >&2
+        exit 1
+    fi
+    if ! grep -q 'did not find expected alphabetic or numeric character' "$scratch/out"; then
+        echo "goreleaser refuses an anchor named t.x for another reason than its name" >&2
+        cat "$scratch/out" >&2
+        exit 1
+    fi
+    echo "release tags reader: an anchor's name is letters, digits, _ and -, ok"
+
 # The Go lanes on a test module (internal/<name>/go.mod, book/testing-go.md),
 # run for real. limen has none, so its own lint and test pass those loops
 # vacuously: a scratch repository with a copy of the shared recipes, a root
@@ -162,8 +189,6 @@ test-lint-converge:
 test-go-test-module:
     #!/usr/bin/env bash
     set -euo pipefail
-    # The pins are this checkout's, wherever the lanes run from.
-    export HERMETIC_CONFIG="${HERMETIC_CONFIG:-$PWD/.hermetic/hermetic.yaml}"
     scratch=$(mktemp -d "${TMPDIR:-/tmp}/go-test-module.XXXXXX")
     out="$scratch.out"
     # Out of the scratch before it goes: Windows does not remove a directory
@@ -251,6 +276,70 @@ test-go-test-module:
     fi
     echo "go test module: vetted, tidy, tested, covered, built by a project recipe; a required parent refused and repaired; through a link, ok"
 
+# The Rust lanes (.limen/just/*-rust.just, rust_env in lib.just), run for
+# real. limen has no crate, so nothing else in this repository runs them: a
+# scratch repository with a copy of the shared recipes and the crate of
+# testdata/rust-lanes, whose build script makes every lane link a host build,
+# on every platform CI runs. Not one of `test`: a lane fetches the toolchain
+# rust-toolchain.toml pins on its first run, and the scratch is always one.
+test-rust-lanes:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    scratch=$(mktemp -d "${TMPDIR:-/tmp}/rust-lanes.XXXXXX")
+    out="$scratch.out"
+    # Out of the scratch before it goes: Windows does not remove a directory
+    # a process still stands in.
+    here="$PWD"
+    trap 'cd "$here" && rm -rf "$scratch" "$out"' EXIT
+    mkdir -p "$scratch/.limen"
+    cp -R .limen/just "$scratch/.limen/just"
+    cp -R testdata/rust-lanes/. "$scratch/"
+    cd "$scratch"
+    printf '%s\n' "import '.limen/just/main.just'" > .justfile
+    passes() {
+        if ! "${@:2}" > "$out" 2>&1; then
+            echo "failed, want it to pass: $1" >&2
+            cat "$out" >&2
+            exit 1
+        fi
+    }
+    prints_two() {
+        if [ "$("$2")" != 2 ]; then
+            echo "does not run, or does not print 2: $1" >&2
+            exit 1
+        fi
+    }
+    # The host's triple as the lanes set it: the GNU ones on Windows.
+    case "{{ os() }}/{{ arch() }}" in
+        macos/aarch64) host=aarch64-apple-darwin ;;
+        linux/x86_64) host=x86_64-unknown-linux-gnu ;;
+        linux/aarch64) host=aarch64-unknown-linux-gnu ;;
+        windows/x86_64) host=x86_64-pc-windows-gnu ;;
+        windows/aarch64) host=aarch64-pc-windows-gnullvm ;;
+        *)
+            echo "no host triple known for {{ os() }}/{{ arch() }}" >&2
+            exit 1
+            ;;
+    esac
+    exe=""
+    if [ "{{ os() }}" = windows ]; then
+        exe=.exe
+    fi
+    passes "the tests, behind a build script" just do test rust
+    passes "fmt and clippy" just do lint rust
+    passes "the release binaries for this host" just do build rust
+    prints_two "the host's release binary" "target/release/fixture$exe"
+    # The host's own triple is the one whose build script takes its linker
+    # from cargo's [host] table; the other is a product zig alone can link.
+    passes "the cross build, for the host's own triple and for another" \
+        just do build rust targets "$host" x86_64-unknown-linux-musl
+    prints_two "the cross-built binary for the host's own triple" "target/$host/release/fixture$exe"
+    if [ ! -f target/x86_64-unknown-linux-musl/release/fixture ]; then
+        echo "the cross build left no binary for x86_64-unknown-linux-musl" >&2
+        exit 1
+    fi
+    echo "rust lanes: tested, linted, built for the host, cross-built for $host and x86_64-unknown-linux-musl, ok"
+
 # The `lint go nilaway` lane (.limen/just/lint-go.just), run for real. limen's
 # own code has no finding and compiles for every platform, so its lint only
 # ever takes the lane's passing branch: a scratch repository with a copy of
@@ -261,8 +350,6 @@ test-go-test-module:
 test-lint-nilaway: build-lint-go
     #!/usr/bin/env bash
     set -euo pipefail
-    # The pins are this checkout's, wherever the lane runs from.
-    export HERMETIC_CONFIG="${HERMETIC_CONFIG:-$PWD/.hermetic/hermetic.yaml}"
     scratch=$(mktemp -d "${TMPDIR:-/tmp}/lint-nilaway.XXXXXX")
     out="$scratch.out"
     # Out of the scratch before it goes: Windows does not remove a directory
@@ -334,7 +421,7 @@ test-lint-nilaway: build-lint-go
 # Z:\. `utmctl exec` relays neither output nor exit code, so the guest writes a
 # log and an exit marker at the share root and we poll. Arguments travel as
 # argv end to end; no env is passed, since qemu-ga replaces the guest
-# environment wholesale (which strips APPDATA and breaks aqua). Tunables:
+# environment wholesale (which strips APPDATA). Tunables:
 # VM_NAME, VM_TIMEOUT.
 vm +args:
     #!/usr/bin/env bash
@@ -343,7 +430,7 @@ vm +args:
     timeout="${VM_TIMEOUT:-1800}"
     # Absolute path: the hermetic PATH excludes homebrew, and utmctl must be
     # reachable at /Applications/UTM.app anyway (the binary hardcodes it).
-    utmctl="${UTMCTL:-/Applications/UTM.app/Contents/MacOS/utmctl}"
+    utmctl=/Applications/UTM.app/Contents/MacOS/utmctl
     # The VM shares the parent of this repository; the guest sees the repo at
     # Z:/<its basename>. Markers land at the share root — outside the repo, so
     # nothing pollutes the working tree.

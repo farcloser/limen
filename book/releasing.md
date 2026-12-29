@@ -63,10 +63,10 @@ the interface (`just do release`); this chapter is its rules and its lanes.
     `--certificate-identity-regexp` together with `--certificate-github-workflow-repository
     <owner>/<repo>` and `--certificate-github-workflow-ref refs/tags/<tag>`, and gh is given
     `--source-ref refs/tags/<tag>` beside the repository and the signer. The commands are
-    written out above `signs:` in [.release-go.yaml](../.release-go.yaml). A `pins.yaml` entry
-    is held to the same, whatever signed: one verified by attestation names the repository,
-    the signer and the ref, and one whose sums GitHub Actions signed the repository and the
-    ref, or it is refused ([tooling.md](tooling.md), "Pinned artifacts beyond aqua").
+    written out above `signs:` in [.release-go.yaml](../.release-go.yaml). An entry of a
+    hermetic manifest is held to the same, whatever signed: its evidence names the
+    repository, the ref and the signing workflow, and hermetic holds every platform's file
+    to it when it writes the lock, or writes none ([tooling.md](tooling.md)).
     The signature is goreleaser's `signs:` section, limen's inside `.release-go.yaml`: it
     runs `just do release-sign`, which retries the cosign call a dropped connection to
     Fulcio fails, since cosign does not; `limen check` fails any other section, `limen fix`
@@ -263,6 +263,35 @@ the interface (`just do release`); this chapter is its rules and its lanes.
     or a pin that names the project's own `release.yaml` as the signer workflow, and a cosign
     identity built from it, move to the lane's with the first release cut through it, not
     before and not after.
+- **`netgo` and `osusergo` go to the Linux targets alone.** With cgo off the two tags change
+  nothing on Linux, and that is the one system where a release carries them: there they keep
+  a build that turns cgo on clear of glibc's resolver and user lookups. On macOS and Windows
+  a Go program built without cgo still asks the system's resolver, and on macOS its user
+  database, and the tags are what take that away: a name only the system resolves, a VPN's
+  or a split configuration's, is not found, and on macOS a user lookup reads `/etc/passwd`
+  alone, which holds no person's account. The other Unix systems build as Linux does and
+  gain nothing from them. A build's own `tags` reach every target it has, so a build that
+  targets more than Linux names them in its `overrides`, one entry per Linux target (`goos:
+  linux` with its `goarch`), as limen's own `.release-go.yaml` does. An override's `tags`
+  replace the build's on that target: a build with tags of its own repeats them in each of
+  those entries. `limen check` fails a release configuration that names either tag anywhere
+  but in an override for Linux or in a build whose targets are all Linux, and quotes the
+  line; `limen fix` reports the same as an advisory, the builds being the project's to
+  write. The check reads no list of tags, goreleaser taking them in more spellings than it
+  could follow (a list, a string, a `-tags` among the `flags`, a `GOFLAGS` of the
+  environment): a line that names one is the finding unless the build or the override around
+  it is read, in full, as Linux's. That takes the plain block form: a build or an override
+  that is a list item of unquoted keys, its systems a list of plain words. A build in another
+  form is not read as Linux's, and a file with a line that reads as an anchor, an alias or a
+  merge key has nothing read as Linux's at all, since what one build holds is then another's
+  to take on a line that names no tag: the finding quotes that line, and stands until it is
+  written another way. Text reads as one too, where the check does not tell it from a value:
+  a `&word` in a description, a `*word` in a block of text. The check reads
+  lines, not YAML, and holds for a configuration written to be read. What it does not
+  follow, and passes: a tag the file does not spell out (behind a template, an escape in a
+  quoted string or a file it includes), a quoted string that runs over several lines, and a
+  ` #` inside a string, which it takes for a comment's. The `just` builder follows the same
+  rule ([recipes](./recipes.md)).
 - **A command under `cmd/` either ships or says it does not.** `cmd/` is where a Go
   repository keeps its main packages, released or not, as Go projects do. The release
   configuration, `.release-go.yaml`, says which of them ship: `limen check` fails a main under

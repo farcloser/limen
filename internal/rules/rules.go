@@ -1,6 +1,6 @@
 // Package rules verifies a repository against Farcloser's mandatory-files
 // policy: every repository must carry a recognized LICENSE, an .editorconfig, a
-// .gitignore, a .gitattributes, a README, a .justfile, and an aqua manifest
+// .gitignore, a .gitattributes, a README, a .justfile, and a hermetic manifest
 // pinning its tooling.
 // The policy is documented in book/mandatory-files.md and book/tooling.md.
 package rules
@@ -25,37 +25,20 @@ const (
 	carriageReturn  = "\r"
 	readmeFileName  = "README.md"
 	licenseFileName = "LICENSE"
-	ruleAqua        = "aqua"
-
-	// The project's pins live in .hermetic/, where hermetic's own walk finds
-	// them (aqua's finder never looks there: only hermetic resolves them); a
-	// local registry path inside them is relative to .hermetic/. The
-	// manifest and the policy carry hermetic's names; the checksums keep
-	// aqua's, the library writing that file beside the config under a fixed
-	// name.
-	aquaDir           = ".hermetic"
-	aquaManifestFile  = aquaDir + "/hermetic.yaml"
-	aquaChecksumsFile = aquaDir + "/aqua-checksums.json"
-	aquaPolicyFile    = aquaDir + "/policy.yaml"
-
-	// The canonical tool set, content-pinned, which the manifest imports, and
-	// the local registry beside it; hermetic's names, like the project's.
-	aquaPackagesFile = ".limen/hermetic.yaml"
-	aquaRegistryFile = ".limen/hermetic-registry.yaml"
 
 	// The .github surface (see book/mandatory-files.md): the first two are
 	// content-pinned limen machinery, the rest are seeded once and then the
 	// project's own.
-	pathWorkflowChecksum = ".github/workflows/update-aqua-checksum.yaml"
-	pathActionSetupAqua  = ".github/actions/setup-hermetic/action.yaml"
-	pathActionWinCache   = ".github/actions/windows-cache-image/action.yaml"
-	pathActionCache      = ".github/actions/cache/action.yaml"
-	pathWorkflowCI       = ".github/workflows/ci.yaml"
-	pathWorkflowVerify   = ".github/workflows/limen-verify.yaml"
-	pathWorkflowSecurity = ".github/workflows/security.yaml"
-	pathWorkflowCaches   = ".github/workflows/caches.yaml"
-	pathWorkflowRelease  = ".github/workflows/release.yaml"
-	pathRenovate         = "renovate.json"
+	pathWorkflowRelock      = ".github/workflows/relock.yaml"
+	pathActionSetupHermetic = ".github/actions/setup-hermetic/action.yaml"
+	pathActionWinCache      = ".github/actions/windows-cache-image/action.yaml"
+	pathActionCache         = ".github/actions/cache/action.yaml"
+	pathWorkflowCI          = ".github/workflows/ci.yaml"
+	pathWorkflowVerify      = ".github/workflows/limen-verify.yaml"
+	pathWorkflowSecurity    = ".github/workflows/security.yaml"
+	pathWorkflowCaches      = ".github/workflows/caches.yaml"
+	pathWorkflowRelease     = ".github/workflows/release.yaml"
+	pathRenovate            = "renovate.json"
 )
 
 // matchesCanonicalMsg suffixes the OK message of every content-pinned rule.
@@ -122,18 +105,6 @@ var CanonicalLychee = limen.CanonicalLycheeToml //nolint:gochecknoglobals // imm
 // must carry: the import that mounts the shared baseline. The rest of the
 // root .justfile is the project's own.
 const CanonicalJustfileImport = "import '.limen/just/main.just'"
-
-// CanonicalAquaPolicy, CanonicalAquaRegistry and CanonicalAquaPackages are the
-// canonical policy (.hermetic/policy.yaml), local registry
-// (.limen/hermetic-registry.yaml) and tool set (.limen/hermetic.yaml) every repository
-// must carry verbatim. Unlike aqua.yaml (the project's manifest, which imports
-// the tool set) they are content-pinned. They are this repo's own files,
-// embedded.
-var (
-	CanonicalAquaPolicy   = limen.CanonicalAquaPolicy   //nolint:gochecknoglobals // immutable alias of embedded canonical data.
-	CanonicalAquaRegistry = limen.CanonicalAquaRegistry //nolint:gochecknoglobals // immutable alias of embedded canonical data.
-	CanonicalAquaPackages = limen.CanonicalAquaPackages //nolint:gochecknoglobals // immutable alias of embedded canonical data.
-)
 
 // Status is the outcome of evaluating a single rule.
 type Status string
@@ -210,7 +181,7 @@ func Check(root string, policy Policy) []Finding {
 		checkGitattributes(root),
 		checkAgents(root),
 		checkJustfile(root),
-		checkAqua(root),
+		checkTools(root),
 		checkLychee(root),
 		checkWorkflows(root, policy),
 		checkRenovate(root, policy),
@@ -225,10 +196,6 @@ func Check(root string, policy Policy) []Finding {
 	}
 
 	if f, ok := checkYamlfmt(root); ok {
-		findings = append(findings, f)
-	}
-
-	if f, ok := checkPins(root); ok {
 		findings = append(findings, f)
 	}
 
@@ -507,77 +474,6 @@ func containsLine(text, want string) bool {
 	return false
 }
 
-// checkAqua verifies that a repository pins its build/CI tooling through aqua
-// the way book/tooling.md prescribes. aqua.yaml is subset-pinned: its checksum
-// section must equal the canonical baseline exactly, its registries section
-// likewise except the standard registry ref (project-owned — Renovate bumps it
-// per repo — but always an exact pin), and its packages must include at least
-// every canonical package by name; versions and extra per-project packages are
-// the project's. The generated aqua-checksums.json must be committed alongside,
-// and the aqua policy and local registry are content-pinned exactly.
-func checkAqua(root string) Finding {
-	const rule = "aqua"
-
-	name := aquaManifestFile
-
-	data, err := readRepoFile(root, name)
-	if err != nil {
-		return fail(rule, "", "no "+name+" found (project tooling must be pinned in it, resolved by hermetic)")
-	}
-
-	manifest, parsed := parseAquaManifest(string(data))
-	if !parsed {
-		return fail(
-			rule,
-			name,
-			name+" could not be parsed (checksum/registries/packages must be block-style top-level sections; see book/tooling.md)",
-		)
-	}
-
-	if f := checkAquaManifest(name, manifest); f != nil {
-		return *f
-	}
-
-	if !exists(filepath.Join(root, filepath.FromSlash(aquaChecksumsFile))) {
-		return fail(rule, name, aquaChecksumsFile+" is missing (run `hermetic update-checksum` and commit it)")
-	}
-
-	if f := checkPinned(root, rule, aquaPolicyFile, CanonicalAquaPolicy); f != nil {
-		return *f
-	}
-
-	if f := checkPinned(root, rule, aquaRegistryFile, CanonicalAquaRegistry); f != nil {
-		return *f
-	}
-
-	if f := checkPinned(root, rule, aquaPackagesFile, CanonicalAquaPackages); f != nil {
-		return *f
-	}
-
-	return Finding{
-		Rule:    rule,
-		Status:  StatusOK,
-		Path:    name,
-		Message: name + " carries the canonical baseline with checksum enforcement; policy, registry, and checksums committed",
-	}
-}
-
-// readAquaManifest reads the project's manifest, .hermetic/hermetic.yaml.
-func readAquaManifest(root string) ([]byte, error) {
-	return readRepoFile(root, aquaManifestFile)
-}
-
-// readAquaPins reads every pin the repository's aqua setup declares: its
-// manifest and the canonical tool set the manifest imports. A rule looking
-// for a package (golang/go, the verifiers) must search both — the canonical
-// ones are in the import.
-func readAquaPins(root string) []byte {
-	manifest, _ := readAquaManifest(root)
-	imported, _ := readRepoFile(root, aquaPackagesFile)
-
-	return append(append(manifest, '\n'), imported...)
-}
-
 // checkGitattributes content-pins .gitattributes (see CanonicalGitattributes:
 // `* -text`, no line-ending magic anywhere). It is unconditional: the failure
 // it prevents is a platform property, not a language one — any repository
@@ -655,7 +551,7 @@ func checkWorkflows(root string, policy Policy) Finding {
 	const rule = "workflows"
 
 	for _, pinned := range []struct{ path, content string }{
-		{pathActionSetupAqua, limen.CanonicalActionSetupAqua},
+		{pathActionSetupHermetic, limen.CanonicalActionSetupHermetic},
 		{pathActionWinCache, limen.CanonicalActionWindowsCacheImage},
 		{pathActionCache, limen.CanonicalActionCache},
 		{pathReleaseNotes, limen.CanonicalReleaseNotes},
@@ -693,6 +589,10 @@ func checkWorkflows(root string, policy Policy) Finding {
 	}
 
 	if f := checkReleasedCommands(root, rule); f != nil {
+		return *f
+	}
+
+	if f := checkReleaseTags(root, rule); f != nil {
 		return *f
 	}
 
@@ -961,7 +861,7 @@ func findFirst(root string, names ...string) (string, bool) {
 
 // findFirstFold is findFirst matched case-insensitively, returning the name as
 // it is on disk. Only for files whose readers do not care about case (a
-// README, a LICENSE) — never for one a tool looks up by exact name (aqua.yaml,
+// README, a LICENSE) — never for one a tool looks up by exact name (hermetic.toml,
 // .release-go.yaml), where a folded match would pass a file the tool ignores.
 // The on-disk name comes from the directory listing, not from a Stat of the
 // wanted name: on a case-insensitive filesystem that Stat succeeds for

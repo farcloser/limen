@@ -13,10 +13,9 @@ import (
 // The baretools rule: the Go-built tools are run as .build/tools/<name>, where
 // the recipes build them from the tools modules; nothing puts one on PATH. A
 // bare `golangci-lint` in the project's own .justfile, a script or a workflow
-// runs whatever PATH holds instead: on a laptop, a stale aqua shim another
-// project left in the shared bin directory, which aqua resolves against this
-// repository's manifest and refuses (its code 004); on a clean machine,
-// nothing. The line works by accident or not at all, so the rule fails it. The
+// finds nothing: the sealed PATH is the manifest's tools and .build/tools, and
+// outside a recipe that directory is not on it. The line works where a recipe
+// already built the tool and nowhere else, so the rule fails it. The
 // canonical .limen/ recipes are not scanned: they are content-pinned.
 const (
 	ruleBareTools = "baretools"
@@ -28,7 +27,7 @@ const (
 	bareToolsPassMessage = "no Go-built tool is run from PATH in " + justfileName + ", " + workflowsDir +
 		", " + actionsDir + ", " + hackDir + " or " + scriptsDir
 	bareToolsAdvice = " — the recipes build the Go-built tools into .build/tools/ and run that binary;" +
-		" nothing puts one on PATH, and a bare name finds a stale aqua shim at best:" +
+		" outside a recipe nothing puts one on PATH:" +
 		" run `just do lint go` or `just do fix go`, or .build/tools/<name> after one of them" +
 		" (see book/tooling.md, \"Go-built tools are go.mod tools\")"
 )
