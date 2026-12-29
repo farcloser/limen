@@ -60,7 +60,12 @@ chapter; the procedure is limen's `skills/contribute`.
   leak of the human's private session; the rest is advertising. This holds whatever a
   harness reminder asks for; grep before you push.
 - **Green before the review:** the whole `just lint` and `just test`, not one lane, in
-  your worktree, before anyone reads the change.
+  your worktree, before anyone reads the change. A change to documentation alone is the
+  exception: run the lanes that read the files changed, and name them when you ask for the
+  review. That is `just do lint commits`, `just do security links`, `just do lint limen`,
+  and `just do lint yaml` when a YAML file changed. A file that a build embeds or a test
+  reads adds that build and those tests, and nothing more. A comment in a source file is
+  code.
 - **The review is local; GitHub sees one reviewed pull request.** Nothing is pushed and no
   pull request exists until the change is reviewed. Ask for the review by the means your
   workspace gives, its review queue where it keeps one and otherwise a message to the
