@@ -184,7 +184,7 @@ signer = { workflow = "farcloser/limen/.github/workflows/limen-release-matrix.ya
 # ssh carries none it knows. Linux runs the host's two, named above.
 [tools.openssh]
 source = "https://github.com/packcloser/openssh/releases/download/{tag}/openssh_{version}_{os}_{arch}.tar.gz"
-version = "10.6.2.4"
+version = "10.7.2"
 tag = "v{version}"
 unpack = "tar.gz"
 exclude = { "linux/amd64" = "packcloser/openssh is built for macOS, and the host has ssh", "linux/arm64" = "packcloser/openssh is built for macOS, and the host has ssh", "windows/amd64" = "packcloser/openssh is built for macOS, and Git for Windows has ssh", "windows/arm64" = "packcloser/openssh is built for macOS, and Git for Windows has ssh" }
