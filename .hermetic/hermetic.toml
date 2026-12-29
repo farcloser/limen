@@ -14,7 +14,7 @@ path = ".limen/hermetic.toml"
 
 [tools.limen]
 source = "https://github.com/farcloser/limen/releases/download/{tag}/limen_{version}_{os}_{arch}.tar.gz"
-version = "0.37.0"
+version = "0.38.0"
 tag = "v{version}"
 unpack = "tar.gz"
 provides = { limen = "limen{exe}", limen-lint-go = "limen-lint-go{exe}" }
