@@ -416,18 +416,18 @@ tree = "sha256:7c4380fb9b8ef6a2b2f9dc5b57ec945e89239fd4c359bfcef8ec483d58f1162e"
 provides = { lychee = "lychee-x86_64-pc-windows-msvc/lychee.exe" }
 
 [tools.openssh]
-version = "10.6.2.4"
-decision = "sha256:2ec422f16cf25e15996a04f1078587a9f6aef54261184be71a50814f154e6e6b"
+version = "10.7.2"
+decision = "sha256:55dfcf395250d2a0f714b8c582c347f6f503b89e3e559b0f9e5dcc6d964b7de0"
 evidence = ["attestation", "sigstore"]
 provenance = true
 
 [tools.openssh.platforms."darwin/arm64"]
-url = "https://github.com/packcloser/openssh/releases/download/v10.6.2.4/openssh_10.6.2.4_darwin_arm64.tar.gz"
-digest = "sha256:2587ceaa7711311b3fa3f1b64194e75c762a7c86d3ff37f0f2028189f48077e3"
-size = 5934778
+url = "https://github.com/packcloser/openssh/releases/download/v10.7.2/openssh_10.7.2_darwin_arm64.tar.gz"
+digest = "sha256:18815d76b7e3787939fa3cca559844485ba137b948dd490b907cf2b5e2c3592c"
+size = 6099177
 unpack = "tar.gz"
-tree = "sha256:4226a0080418dd9102cd8929feb934782f2941ddd06132bb287e6ecaeb8d8ed8"
-provides = { ssh = "openssh_10.6.2.4_darwin_arm64/bin/ssh", ssh-keygen = "openssh_10.6.2.4_darwin_arm64/bin/ssh-keygen" }
+tree = "sha256:86c5c7443d007ca3853b5e5dc3c1cd77348f7a8f085aedd043efaa3da93462cc"
+provides = { ssh = "openssh_10.7.2_darwin_arm64/bin/ssh", ssh-keygen = "openssh_10.7.2_darwin_arm64/bin/ssh-keygen" }
 
 [tools.ossein]
 version = "0.3.5"
