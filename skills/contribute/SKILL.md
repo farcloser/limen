@@ -145,6 +145,21 @@ A lane on one machine misses what CI runs elsewhere: a linux-only package
 under a CGO project, a windows leg, a guest build. Fix what fails before
 anyone reads the change.
 
+A change to documentation alone is the exception, a README or
+`.repository.yaml` for instance. Run the lanes that read the files changed, and
+name them when you ask for the review (step 4):
+
+```
+just do lint commits     # after the commit: the lane judges a range
+just do security links
+just do lint limen
+just do lint yaml        # when a YAML file changed
+```
+
+A file that a build embeds or a test reads adds that build and those tests to
+the list (`git grep` the file's name in the sources to find them), and nothing
+more. A comment in a source file is code, and gets the whole run.
+
 Fix a finding; do not silence it. When silencing is the honest answer, silence
 the rule, never the linter: `//revive:disable-next-line:<rule>`,
 `// #nosec G### -- reason`, `//nolint:staticcheck // SA####: reason`. The lint
