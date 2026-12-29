@@ -95,49 +95,49 @@ tree = "sha256:607ffb5cb247bd48e6007e11a7f557091c48a8c303e6f4757b26d61cb3c335a7"
 provides = { go = "go/bin/go.exe", gofmt = "go/bin/gofmt.exe" }
 
 [tools.limen]
-version = "0.37.0"
-decision = "sha256:d3b8bef9bd8c915a74e3014612f184072e7bbfe6240ef4f9615488edef547d07"
+version = "0.38.0"
+decision = "sha256:3e15cef63b73b0482b360186f7080eb779edbbf120dd10bca19479f9a55e5a95"
 evidence = ["attestation", "sigstore"]
 provenance = true
 
 [tools.limen.platforms."darwin/arm64"]
-url = "https://github.com/farcloser/limen/releases/download/v0.37.0/limen_0.37.0_darwin_arm64.tar.gz"
-digest = "sha256:a93976ef787f197859f3341440afaba0f6e2efeaf17a5763f212b71c4735bcfd"
-size = 4862218
+url = "https://github.com/farcloser/limen/releases/download/v0.38.0/limen_0.38.0_darwin_arm64.tar.gz"
+digest = "sha256:72dd8369eb65800c668f25669f5f8695771b17f8c8461d51c57156718ed6495a"
+size = 5037676
 unpack = "tar.gz"
-tree = "sha256:35af719228601d5ad63e9c021fce845ece38ccc66066073ec1d9a62fee07354a"
+tree = "sha256:1a272db50f7b32545aedeb239d8fd68bb86d4f1a1749054231f73d8f4218351d"
 provides = { limen = "limen", limen-lint-go = "limen-lint-go" }
 
 [tools.limen.platforms."linux/amd64"]
-url = "https://github.com/farcloser/limen/releases/download/v0.37.0/limen_0.37.0_linux_amd64.tar.gz"
-digest = "sha256:86d7cb91b5a3eb9c3eb805cc41a8fb6a7d54bb685e5ec45be6dc4b23a4968566"
-size = 5453912
+url = "https://github.com/farcloser/limen/releases/download/v0.38.0/limen_0.38.0_linux_amd64.tar.gz"
+digest = "sha256:b7e45160917575f8bb1fd796def5236bd8f1795af2765e00f444ba4019d51883"
+size = 5652944
 unpack = "tar.gz"
-tree = "sha256:6e80c5c7ab71775bd8d3773ad025b09001c5971913140d2dcd75c075884a96a7"
+tree = "sha256:a281b9d8491429a6afa200ddfdff39576047f335129a2dc26e710514c39729d7"
 provides = { limen = "limen", limen-lint-go = "limen-lint-go" }
 
 [tools.limen.platforms."linux/arm64"]
-url = "https://github.com/farcloser/limen/releases/download/v0.37.0/limen_0.37.0_linux_arm64.tar.gz"
-digest = "sha256:ce8a7ad72a3f876ca79c57f910865adc35fa45efa53f155cd348d5c9f2dceda1"
-size = 4957119
+url = "https://github.com/farcloser/limen/releases/download/v0.38.0/limen_0.38.0_linux_arm64.tar.gz"
+digest = "sha256:dcaed1822551deabe2da8613fa58904bb0e6f3a43f52a3861942aff368caf895"
+size = 5136733
 unpack = "tar.gz"
-tree = "sha256:091ed7a2f2348a33c659821fc755a32631d35dc08ed88fac089f639fcc29cd6e"
+tree = "sha256:c547f65637d947ef36c99191683cefb60cc2311c0b4d3cd64e9f3261a45565fa"
 provides = { limen = "limen", limen-lint-go = "limen-lint-go" }
 
 [tools.limen.platforms."windows/amd64"]
-url = "https://github.com/farcloser/limen/releases/download/v0.37.0/limen_0.37.0_windows_amd64.tar.gz"
-digest = "sha256:8181398f54e1967240ddf8976c7f274a7fd5f0de12ed4d1b9ccf1bdb3b574032"
-size = 5383010
+url = "https://github.com/farcloser/limen/releases/download/v0.38.0/limen_0.38.0_windows_amd64.tar.gz"
+digest = "sha256:3e388a7f0a79c6edd7b9122e64c7270574be1cbfb44c8e12223175ab4dcc8aa6"
+size = 5587674
 unpack = "tar.gz"
-tree = "sha256:0456ed28a5727ca4dc498f1391a4259cf51a1b2b0fb83e33dca9c50a81cdd40d"
+tree = "sha256:02a8882ab8706ced608c12da6731856912467ffe5bc4f2f6a183365e1ecfb483"
 provides = { limen = "limen.exe", limen-lint-go = "limen-lint-go.exe" }
 
 [tools.limen.platforms."windows/arm64"]
-url = "https://github.com/farcloser/limen/releases/download/v0.37.0/limen_0.37.0_windows_arm64.tar.gz"
-digest = "sha256:737beb89783f6e4958a4ad631a7b2c0fb3c948cf1bbfff37a517377d3d7f6630"
-size = 4825145
+url = "https://github.com/farcloser/limen/releases/download/v0.38.0/limen_0.38.0_windows_arm64.tar.gz"
+digest = "sha256:d5e1c82955bd666eaea55014e79ecb99407ba3851ee6be7721ffd504f4c60a9b"
+size = 5003341
 unpack = "tar.gz"
-tree = "sha256:9df809442df95a1474de377a7ec55e1551ff33b4a3b95c490ce4bbe03953282e"
+tree = "sha256:f3d43921dfcdc01e9f3233e39a11448146881decbfdb80918ca881722f288716"
 provides = { limen = "limen.exe", limen-lint-go = "limen-lint-go.exe" }
 
 [tools.rustup]
