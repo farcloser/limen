@@ -3,7 +3,7 @@
 Status: **built, through the organisation level.** `limen github check` and `limen github
 fix` audit a repository (R1–R7) and an organisation (O1–O7) against the embedded floor,
 with the override file, the four verdict classes and plan-then-apply consent; the
-human-facing statement is the book's [GitHub chapter](../book/github.md), which wins
+human-facing statement is the book's [GitHub chapter](https://github.com/farcloser/regula/blob/main/book/github.md), which wins
 where the two differ. This document is kept for the catalog: the R and O numbering is
 the key the code's check identifiers and the open issues use. Every row is either built
 or dropped with its reason, section by section below. The one open issue is the scheduled
@@ -418,7 +418,7 @@ decision 8 no longer exists).
    lost to a GitHub constraint: a rebase merge recreates commits unsigned, so a branch
    requiring signatures loses that button, and squash collapses a multi-commit pull
    request; the merge commit is the one method that keeps a reviewed history. Stated in
-   [book/github.md](../book/github.md), which the code enforces (`allow_merge_commit`
+   [book/github.md](https://github.com/farcloser/regula/blob/main/book/github.md), which the code enforces (`allow_merge_commit`
    required, `required_linear_history` forbidden).
 2. **Code scanning**: not required. Our SAST posture is gosec + staticcheck (golangci,
    per platform) + govulncheck; CodeQL's marginal value (taint-flow) applies to

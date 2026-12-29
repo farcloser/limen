@@ -2,7 +2,7 @@
 
 The working agreement for a coding agent in this repository. Identical in every
 farcloser repository (content-pinned by `limen`); the reasoning behind each rule
-is the [engineering book](https://github.com/farcloser/limen/tree/main/book).
+is the [engineering book](https://github.com/farcloser/regula/tree/main/book).
 
 ## Workflows
 
@@ -28,7 +28,7 @@ is the [engineering book](https://github.com/farcloser/limen/tree/main/book).
 ## Contributing
 
 The doctrine is the book's
-[coding agents as contributors](https://github.com/farcloser/limen/blob/main/book/agents.md)
+[coding agents as contributors](https://github.com/farcloser/regula/blob/main/book/agents.md)
 chapter; the procedure is limen's `skills/contribute`.
 
 - **Your own branch, in your own worktree**, cut from a fresh `main` and named after
@@ -104,7 +104,7 @@ chapter; the procedure is limen's `skills/contribute`.
   command and by that absolute path: `git worktree remove` cannot finish inside the sandbox,
   and the exclusion that runs farclauder outside it matches the call's text, which the `~`
   form does not (the book's
-  [identity](https://github.com/farcloser/limen/blob/main/book/identity.md)).
+  [identity](https://github.com/farcloser/regula/blob/main/book/identity.md)).
 - **A stack is GitHub's native stack, made with `gh stack`** and nothing else: `gh stack
   init <bottom> … <top>` then `gh stack submit --auto` for branches with no pull request
   yet, run from the top layer's worktree; `gh stack link <lower pr> <upper pr>` for pull
@@ -117,7 +117,7 @@ chapter; the procedure is limen's `skills/contribute`.
   back rebased and signed by GitHub, which `lint commits` rejects.
 - **Not yours to do:** merge by hand, push to `main` (but for the empty `Birth` commit that
   creates it on a new repository, the book's
-  [creating a repository](https://github.com/farcloser/limen/blob/main/book/github.md#creating-a-repository)),
+  [creating a repository](https://github.com/farcloser/regula/blob/main/book/github.md#creating-a-repository)),
   force-push a shared branch, tag a release, close a pull request that is not yours. A
   release waits for an empty queue: no tag while a pull request is open, a bot's included,
   unless the human parks it by number for that tag (`PARKED_PRS`). Your own pull request
@@ -219,12 +219,12 @@ chapter; the procedure is limen's `skills/contribute`.
   with limen for the baseline, or settled in the project's overlay, with the evidence —
   and decided before anything is silenced, since an exemption added later leaves every
   inline silence dead. See the book's
-  [judging a finding](https://github.com/farcloser/limen/blob/main/book/linting.md#judging-a-finding).
+  [judging a finding](https://github.com/farcloser/regula/blob/main/book/linting.md#judging-a-finding).
 - **A linter finding is silenced by its rule, never by its linter:**
   `//revive:disable-next-line:<rule>`, `// #nosec G### -- reason`,
   `//nolint:staticcheck // SA####: reason`. Never `//nolint:revive`, `//nolint:gosec`, a
   bare `#nosec`, or a bare `//nolint`; `just do lint go` rejects them. See the book's
-  [silencing a finding](https://github.com/farcloser/limen/blob/main/book/linting-go.md#silencing-a-finding).
+  [silencing a finding](https://github.com/farcloser/regula/blob/main/book/linting-go.md#silencing-a-finding).
 - **Versions, refs, checksums, license text:** research them live, never from memory.
 - **Consumers get the contract, and only the contract.** A consumer demands a property; a
   bug or a contract violation is the owner's to resolve, by clarifying the contract or
@@ -240,7 +240,7 @@ chapter; the procedure is limen's `skills/contribute`.
   the spot, by you when the repository is yours and by its owning session, told at once,
   when it is not. The one workaround tolerated is for a hard dependency on an upstream we
   do not want to fork, and it goes in the book's
-  [known upstream bugs](https://github.com/farcloser/limen/blob/main/book/upstream.md).
+  [known upstream bugs](https://github.com/farcloser/regula/blob/main/book/upstream.md).
 - **Tests are black-box, never bought with indirection.** External test package
   (`package foo_test`), no reach into private state, and no interface, function field, or
   other indirection in production code whose only purpose is a test's fake: that is bad
@@ -250,18 +250,18 @@ chapter; the procedure is limen's `skills/contribute`.
 - **A comment names a trap, not a story.** The one non-obvious thing a future editor would
   get wrong at that spot; never provenance, versions, or what the code visibly does. The
   reasoning goes in the commit message. See the book's
-  [generic principles](https://github.com/farcloser/limen/blob/main/book/principles.md).
+  [generic principles](https://github.com/farcloser/regula/blob/main/book/principles.md).
 - **A module's `go` directive is `go 1.27.0`**, in every module of every repository, one
   kept apart for a package's tests included: the release the codebase is written against,
   set by decision and kept until the next one, whatever upstream still supports and
   whatever newer release the toolchain is on. It is higher only by the patch a dependency
   requires (what `go mod tidy` raises it to); never lower, never a newer release. The tools
   modules (`.limen/tools/go.mod`, `.limen/tools/<name>/go.mod`) are exempt. See the book's
-  [baseline version](https://github.com/farcloser/limen/blob/main/book/dependencies-go.md#the-baseline-version).
+  [baseline version](https://github.com/farcloser/regula/blob/main/book/dependencies-go.md#the-baseline-version).
 - **A `replace` directive is never committed**, nor anything that permits one (a
   `gomoddirectives` `replace-local` or `replace-allow-list`). A local replace is a
   temporary tool for working on two modules in parallel, on your machine, and stays there.
   What ships requires a published version: a tag, or, when the change you need is not
   tagged yet, the commit that carries it (a pseudo-version), once it is on the owner's
   default branch. See the book's
-  [no replace, ever](https://github.com/farcloser/limen/blob/main/book/dependencies-go.md#no-replace-ever).
+  [no replace, ever](https://github.com/farcloser/regula/blob/main/book/dependencies-go.md#no-replace-ever).

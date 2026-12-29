@@ -5,10 +5,6 @@
 What holds in this repository on top of the working agreement every repository
 shares:
 
-- **Never put specific version numbers in the book (`book/`).** Use generic placeholders in
-  prose and examples. The real, pinned versions live in `.limen/hermetic.toml` and
-  `.hermetic/hermetic.toml` and are managed by hermetic and Renovate: the book explains
-  *how*, not *which*.
 - **Never reconverge the sibling repositories (mumbrew, limen-install, godolint,
   homebrew-brews, …) after changing limen's canonical baseline.** They catch up through
   limen *releases* (Renovate bumps the pin; the relock workflow runs the newly

@@ -9,11 +9,14 @@ be read by both — prose that explains *why* we do things a certain way, and to
 
 ## What lives here
 
+The engineering book, the prose and rationale behind every rule and its canonical statement,
+is its own repository: [farcloser/regula](https://github.com/farcloser/regula). If a rule is
+real, it is written down there first. This repository is what enforces it.
+
 | Directory | Purpose |
 |-----------|---------|
-| [`book/`](./book) | The book of best practices — prose, rationale, and the canonical statement of every rule. If a rule is real, it is written down here first. |
 | [`cmd/limen/`](./cmd/limen), [`internal/`](./internal) | Devtools, in Go (one module, rooted here). The executable counterpart to the book: `limen` checks, fixes, and bootstraps a repository against the rules. *Limen* — Latin for "threshold": nothing crosses into our codebases without passing it. |
-| [`skills/`](./skills) | AI agent skills — packaged instructions that let a coding agent apply our practices directly. `contribute` is the workflow: its own branch in its own worktree, signed commits, green before pushing, a pull request it owns. How an agent gets to *commit and push* at all — its own account, an enclave-bound key, the sandbox — is [`book/identity.md`](./book/identity.md). |
+| [`skills/`](./skills) | AI agent skills — packaged instructions that let a coding agent apply our practices directly. `contribute` is the workflow: its own branch in its own worktree, signed commits, green before pushing, a pull request it owns. How an agent gets to *commit and push* at all — its own account, an enclave-bound key, the sandbox — is [`book/identity.md`](https://github.com/farcloser/regula/blob/main/book/identity.md). |
 
 ## The operating principle
 
@@ -34,7 +37,7 @@ pins — they must already be on the system:
 
 | Binary | Used for |
 |--------|----------|
-| **hermetic** | [forkcloser/hermetic](https://github.com/forkcloser/hermetic): resolves the pinned tools, holds each to its lock, and runs them sealed; `limen fix` runs `hermetic lock` when a repository has no lock yet, and bootstrap then `hermetic install`. hermetic **cannot install itself** — [`limen-install`](https://github.com/farcloser/limen-install) sets it up once per machine (see [`book/tooling.md`](./book/tooling.md)). |
+| **hermetic** | [forkcloser/hermetic](https://github.com/forkcloser/hermetic): resolves the pinned tools, holds each to its lock, and runs them sealed; `limen fix` runs `hermetic lock` when a repository has no lock yet, and bootstrap then `hermetic install`. hermetic **cannot install itself** — [`limen-install`](https://github.com/farcloser/limen-install) sets it up once per machine (see [`book/tooling.md`](https://github.com/farcloser/regula/blob/main/book/tooling.md)). |
 | **git** | `git init` on bootstrap, and the `git ls-files` / `git diff` / `info` recipes. |
 | **bash** (≥ 3.2), **sh**, **awk**, **sed**, **grep**, **find**, **diff**, **cmp**, **getconf**, **ssh-keygen**, and on macOS what signs | the programs of the host the recipes run by name, each named with the one file it is, per operating system, under `[system.<os>]` in [`.limen/hermetic.toml`](./.limen/hermetic.toml). Nothing else of the system is on a recipe's `PATH`. |
 
@@ -46,13 +49,13 @@ includes, [`.limen/hermetic.toml`](./.limen/hermetic.toml), are the authoritativ
 Go-built tool
 (`git-validation`, `godolint`, `dot`, and the source analyzers `deadcode`, `govulncheck`,
 `go-licenses`) is a `tool` directive in [`.limen/tools/go.mod`](./.limen/tools/go.mod), built by the pinned
-`go` itself (see [`book/tooling.md`](./book/tooling.md#go-built-tools-are-gomod-tools)).
+`go` itself (see [`book/tooling.md`](https://github.com/farcloser/regula/blob/main/book/tooling.md#go-built-tools-are-gomod-tools)).
 
 ## Using `limen`
 
 Machine setup is one bootstrap: [`limen-install`](https://github.com/farcloser/limen-install)
 installs hermetic and, through the pins in its root, `limen` itself — both globally available
-afterward (see [`book/tooling.md`](./book/tooling.md)):
+afterward (see [`book/tooling.md`](https://github.com/farcloser/regula/blob/main/book/tooling.md)):
 
 ```bash
 brew install farcloser/brews/limen    # or run the limen-install script directly
@@ -86,7 +89,7 @@ attention · `2` usage error.
 
 ## How a coding agent uses this repo
 
-1. Read the relevant chapter of the `book/` to understand intent.
+1. Read the relevant chapter of the book to understand intent.
 2. Apply the practice (write the file, structure the package, …).
 3. Run `limen check` to confirm the result complies — and rely on the same command in CI
    as the backstop.
@@ -100,16 +103,16 @@ Early. We are bootstrapping from the ground floor:
       recognized `LICENSE`, an `.editorconfig` and `.gitignore` matching the shared baselines,
       a `README`, and a root `.justfile` carrying the shared-baseline import plus the canonical
       `.limen/just/` modules. See
-      [`book/mandatory-files.md`](./book/mandatory-files.md) and [`cmd/limen/`](./cmd/limen).
+      [`book/mandatory-files.md`](https://github.com/farcloser/regula/blob/main/book/mandatory-files.md) and [`cmd/limen/`](./cmd/limen).
 - [x] **Per-language rules** — conditional checks that fire only when a language is present:
-      shell → `.limen/.shellcheckrc`, and YAML → `.limen/.yamlfmt`. See [linting](./book/linting.md).
+      shell → `.limen/.shellcheckrc`, and YAML → `.limen/.yamlfmt`. See [linting](https://github.com/farcloser/regula/blob/main/book/linting.md).
 - [x] **Project tooling** — every repo pins its build/CI tooling through hermetic: a committed
       `.hermetic/hermetic.toml` that includes limen's baseline, plus the committed
       `.hermetic/hermetic.lock` hermetic resolved it to. See
-      [`book/tooling.md`](./book/tooling.md) and [`cmd/limen/`](./cmd/limen).
+      [`book/tooling.md`](https://github.com/farcloser/regula/blob/main/book/tooling.md) and [`cmd/limen/`](./cmd/limen).
 - [x] **GitHub settings** — repository configuration audited and repaired like any other
       rule: merge doctrine, rulesets, Actions hardening, security features. See
-      [`book/github.md`](./book/github.md) and `limen github check|fix`.
+      [`book/github.md`](https://github.com/farcloser/regula/blob/main/book/github.md) and `limen github check|fix`.
 - [ ] Further rules, one chapter and one check at a time.
 
 ## Layout conventions
