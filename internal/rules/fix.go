@@ -106,7 +106,6 @@ func Fix(ctx context.Context, root string, opts FixOptions) []Outcome {
 	add(remediateGoTools(ctx, root, opts.ToolPins))
 	add(remediateBareTools(root))
 	add(remediateLintGo(root)...)
-	add(remediateLychee(root)...)
 	add(remediateWorkflows(root, opts)...)
 	add(remediateRenovate(root, opts)...)
 	add(remediateSecrets(root))
@@ -667,13 +666,6 @@ func remediateAgents(root string) []Outcome {
 		seedIfMissing(root, rule, "CLAUDE.md", limen.CanonicalClaudeSeed,
 			"seeded CLAUDE.md as the AGENTS.md import (the content is the project's own from here)"),
 	}
-}
-
-// remediateLychee content-pins .limen/lychee.toml exactly: created if missing,
-// overwritten if it drifted. A project's own exclusions belong in a root
-// .lint-links.toml, which is never touched.
-func remediateLychee(root string) []Outcome {
-	return []Outcome{pinExact(root, "lychee", ".limen/lychee.toml", CanonicalLychee)}
 }
 
 // remediateShellcheck content-pins .limen/.shellcheckrc in every repository —

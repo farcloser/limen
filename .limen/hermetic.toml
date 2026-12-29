@@ -253,21 +253,22 @@ unpack = "zip"
 provides = { shellcheck = "shellcheck.exe" }
 opt-out.emulation = "shellcheck publishes one Windows build, for x86-64"
 
-[tools.lychee]
-source = "https://github.com/lycheeverse/lychee/releases/download/{tag}/lychee-{arch}-{os}.{ext}"
-version = "0.24.2"
-tag = "lychee-v{version}"
-ext = { default = "tar.gz", windows = "zip" }
-provides = { lychee = "lychee-{arch}-{os}/lychee{exe}" }
-names.os = { darwin = "apple-darwin", linux = "unknown-linux-musl", windows = "pc-windows-msvc" }
-names.arch = { amd64 = "x86_64", arm64 = "aarch64" }
-opt-out.authenticity = "lychee publishes checksums and no signature"
+[tools.anchorite]
+source = "https://github.com/farcloser/anchorite/releases/download/{tag}/anchorite_{version}_{os}_{arch}.tar.gz"
+version = "0.1.0"
+tag = "v{version}"
+unpack = "tar.gz"
+provides = { anchorite = "anchorite{exe}" }
 
-# No build for Windows on arm64, which runs the x86-64 one emulated.
-[tools.lychee.platform."windows/arm64"]
-source = "https://github.com/lycheeverse/lychee/releases/download/{tag}/lychee-x86_64-pc-windows-msvc.zip"
-provides = { lychee = "lychee-x86_64-pc-windows-msvc/lychee.exe" }
-opt-out.emulation = "lychee publishes no Windows build for arm64"
+[tools.anchorite.authenticity.attestation]
+source = { repository = "farcloser/anchorite", id = 1510674278, owner-id = 142760738, ref = "refs/tags/{tag}" }
+signer = { workflow = "farcloser/anchorite/.github/workflows/release.yaml" }
+
+[tools.anchorite.authenticity.sigstore]
+bundle = "https://github.com/farcloser/anchorite/releases/download/{tag}/checksums.txt.sigstore.json"
+checksums = "https://github.com/farcloser/anchorite/releases/download/{tag}/checksums.txt"
+source = { repository = "farcloser/anchorite", id = 1510674278, owner-id = 142760738, ref = "refs/tags/{tag}" }
+signer = { workflow = "farcloser/anchorite/.github/workflows/release.yaml" }
 
 [tools.quint]
 source = "https://github.com/quint-co/quint/releases/download/{tag}/quint-{os}-{arch}{exe}"
