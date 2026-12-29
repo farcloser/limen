@@ -22,8 +22,9 @@ import 'lib.just'
 mod go 'security-go.just'
 
 # A submodule's recipe IS addressable as a dependency (go::default); only a
-# bare module path (go) is not.
-default: links go::default
+# bare module path (go) is not. tools is last: just stops at the first lane
+# that fails, and a source's bad minute must not hide the scan of that run.
+default: links go::default tools
 
 # Here and not in lint: a link's verdict is the web's, not the tree's, and moves
 # without a push, exactly a scan's shape; in lint it reddened every verify leg
@@ -245,3 +246,12 @@ binaries: (_banner "security" "binaries") (_go-tool "govulncheck" "golang.org/x/
         fi
     done
     exit "$fail"
+
+# What each tool's source serves today is what the lock records: hermetic
+# resolves every tool again, for every platform, holds each file to the
+# evidence the manifest names, and writes nothing. Here and not in lint for
+# the reason links is: the verdict is the sources', which move without a
+# push. Whether the lock still matches the manifest is not this lane's: a
+# stale lock runs no recipe at all, and `hermetic lock` is its repair.
+tools: (_banner "security" "tools")
+    {{ hermetic_api }} verify

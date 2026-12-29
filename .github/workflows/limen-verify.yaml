@@ -81,13 +81,7 @@ jobs:
           mode: restore
           linter-cache: 'true'
 
-      # The token is for the tools lane: hermetic resolves every tool again
-      # from GitHub, whose unauthenticated limit a shared runner address has
-      # spent. A recipe's environment holds what the manifest's pass-env
-      # names, and hermetic's own token is not in it.
       - name: Lint
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: hermetic exec -- just lint
 
       - name: Test
