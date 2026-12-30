@@ -292,6 +292,19 @@ func callerRef(existing, reusable, repository, revision, version string) string 
 	return remoteUses(reusable, revision, version)
 }
 
+// leftForHand is what fix answers, on a Renovate branch, of a file under
+// .github/workflows that is not what it should be. The fix-up there is the
+// run's own token's commit, which may not write a workflow file, and a tree
+// that holds one has the whole commit refused: the file is left as it is and
+// check says what it needs.
+func leftForHand(rule, path, state string) Outcome {
+	return Outcome{
+		Rule: rule, Action: ActionAdvisory, Path: path,
+		Message: path + " " + state + "; a Renovate branch's fix-up may not write a workflow file, so it is " +
+			"left for a hand push (limen check names it)",
+	}
+}
+
 // remediateCaller seeds or resets one thin caller, keeping the reference the
 // file carries when it is acceptable: that line is Renovate's.
 func remediateCaller(root, rule string, item caller, opts FixOptions) Outcome {
@@ -304,18 +317,8 @@ func remediateCaller(root, rule string, item caller, opts FixOptions) Outcome {
 		}
 	}
 
-	// On a Renovate branch the fix-up is the run's own token's commit, which
-	// may not write a workflow file: a drifted or missing caller is left as it
-	// is and check says what it needs, for a hand push. A file that is not a
-	// caller at all is the workflow from before the lanes moved, met by the
-	// migration bump, whose old workflow still runs under the update App and
-	// may write it: that one write is made.
-	if opts.RenovateBranch && (err != nil || usesIn(content, item.reusable) != "") {
-		return Outcome{
-			Rule: rule, Action: ActionAdvisory, Path: item.path,
-			Message: item.path + " drifted from the canonical caller; a Renovate branch's fix-up may not write a " +
-				"workflow file, so it is left for a hand push (limen check names it)",
-		}
+	if opts.RenovateBranch {
+		return leftForHand(rule, item.path, "drifted from the canonical caller")
 	}
 
 	ref := callerRef(

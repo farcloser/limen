@@ -226,10 +226,10 @@ commits range="": (_banner "lint" "commits") (_go-tool "git-validation" "github.
     # since a pull request can edit the file: a forcing function, so an author
     # lists themselves. Skipped: merges, which author nothing (GitHub makes
     # the pull request checkout's and the update-branch button's), and a
-    # GitHub App's commits (Renovate, the checksum-update App), authored by
-    # the bot and committed by GitHub. A human's commit that GitHub made, a
-    # web-UI edit, fails. The file is passed per command: nothing is written
-    # to .git/config. Without a range (no upstream) there is nothing to check.
+    # GitHub App's commits (Renovate's, the relock job's), authored by the
+    # bot and committed by GitHub. A human's commit that GitHub made, a web-UI
+    # edit, fails. The file is passed per command: nothing is written to
+    # .git/config. Without a range (no upstream) there is nothing to check.
     if [ -f .lint-signers ] && [ -n "$range" ]; then
         commits=$(git log --no-merges --format='%H%x09%ae%x09%ce' "$range")
         unsigned=0

@@ -1,7 +1,9 @@
 package rules_test
 
 import (
+	"maps"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -284,56 +286,103 @@ func TestCallerOnRenovateBranch(t *testing.T) {
 	}
 }
 
-// TestMigrationBumpWritesCallers: on a Renovate branch, a workflow file that
-// is not a caller at all, the one from before the lanes moved, is written:
-// the migration bump's old checksum workflow runs under the update App, which
-// may write it. A drifted caller and a missing one stay advisories there.
-func TestMigrationBumpWritesCallers(t *testing.T) {
+// TestARenovateBranchWritesNoWorkflow: on a Renovate branch the fix-up leaves
+// .github/workflows as it found it, whatever a workflow there needs, and
+// answers an advisory of the file it would have written.
+func TestARenovateBranchWritesNoWorkflow(t *testing.T) {
 	t.Parallel()
 
-	files := compliantFiles()
-	files[callerSecurity] = "name: security\non:\n  push:\n    branches: [main]\njobs:\n  security:\n" +
-		"    runs-on: ubuntu-24.04\n    steps:\n      - run: just security\n"
-	root := writeRepo(t, files)
-
-	outcomes := rules.Fix(
-		t.Context(),
-		root,
-		rules.FixOptions{
-			Policy:         consumer(),
-			RenovateBranch: true,
-			SelfRevision:   testRevision,
-			SelfVersion:    testVersion,
-		},
+	const (
+		workflows = ".github/workflows"
+		ci        = workflows + "/ci.yaml"
+		release   = workflows + "/release.yaml"
 	)
-	for _, o := range outcomes {
-		if o.Path == callerSecurity && o.Action != rules.ActionOverwrote {
-			t.Errorf("the pre-migration workflow must be written on the migration bump: %s (%s)", o.Action, o.Message)
+
+	scenes := map[string]struct {
+		path   string
+		change func(files map[string]string)
+	}{
+		"a workflow that is not a caller, at a caller's path": {callerSecurity, func(files map[string]string) {
+			files[callerSecurity] = "name: security\non:\n  push:\n    branches: [main]\njobs:\n  security:\n" +
+				"    runs-on: ubuntu-24.04\n    steps:\n      - run: just security\n"
+		}},
+		"no caller": {callerSecurity, func(files map[string]string) {
+			delete(files, callerSecurity)
+		}},
+		"no ci.yaml": {ci, func(files map[string]string) {
+			delete(files, ci)
+		}},
+		"a ci.yaml that calls the lanes by their local path": {ci, func(files map[string]string) {
+			files[ci] = rules.CanonicalCIFor("farcloser/limen", "", "")
+		}},
+		"a copy of the lanes": {verifyCopy, func(files map[string]string) {
+			files[verifyCopy] = "name: limen-verify\non:\n  workflow_call:\n"
+		}},
+		"a release configuration and no release workflow": {release, func(files map[string]string) {
+			files[".release-go.yaml"] = releaseGoHeader + "\n" + signsSection + "\n"
+		}},
+	}
+
+	for name, scene := range scenes {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			files := compliantFiles()
+			scene.change(files)
+
+			root := writeRepo(t, files)
+			before := readWorkflows(t, filepath.Join(root, filepath.FromSlash(workflows)))
+			advised := false
+
+			for _, o := range rules.Fix(t.Context(), root, rules.FixOptions{
+				Policy: consumer(), SelfRevision: testRevision, SelfVersion: testVersion, RenovateBranch: true,
+			}) {
+				if o.Path != scene.path {
+					continue
+				}
+
+				if o.Action != rules.ActionAdvisory {
+					t.Errorf("want an advisory of %s, got %s (%s)", scene.path, o.Action, o.Message)
+				}
+
+				advised = true
+			}
+
+			if !advised {
+				t.Errorf("the fix said nothing of %s", scene.path)
+			}
+
+			after := readWorkflows(t, filepath.Join(root, filepath.FromSlash(workflows)))
+			if !maps.Equal(before, after) {
+				t.Errorf(
+					"the fix changed the workflows:\nbefore: %v\nafter:  %v",
+					slices.Sorted(maps.Keys(before)),
+					slices.Sorted(maps.Keys(after)),
+				)
+			}
+		})
+	}
+}
+
+// readWorkflows returns the files of a directory, by name.
+func readWorkflows(t *testing.T, dir string) map[string]string {
+	t.Helper()
+
+	entries, err := xos.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	held := map[string]string{}
+
+	for _, entry := range entries {
+		data, err := xos.ReadFile(filepath.Join(dir, entry.Name()))
+		if err != nil {
+			t.Fatal(err)
 		}
+
+		held[entry.Name()] = string(data)
 	}
 
-	data, _ := xos.ReadFile(filepath.Join(root, filepath.FromSlash(callerSecurity)))
-	if string(data) != compliantFiles()[callerSecurity] {
-		t.Errorf("fix must write the canonical caller at the release's commit:\n%s", data)
-	}
-
-	missing := compliantFiles()
-	delete(missing, callerSecurity)
-	root = writeRepo(t, missing)
-
-	outcomes = rules.Fix(
-		t.Context(),
-		root,
-		rules.FixOptions{
-			Policy:         consumer(),
-			RenovateBranch: true,
-			SelfRevision:   testRevision,
-			SelfVersion:    testVersion,
-		},
-	)
-	for _, o := range outcomes {
-		if o.Path == callerSecurity && o.Action != rules.ActionAdvisory {
-			t.Errorf("a missing caller on a Renovate branch is a hand push: %s (%s)", o.Action, o.Message)
-		}
-	}
+	return held
 }

@@ -152,9 +152,10 @@ jobs:
           BRANCH: ${{ github.ref_name }}
           # The job's own token. It may not write a file under
           # .github/workflows/: a limen bump moves a workflow caller by its
-          # one uses: line in Renovate's own commit, and a drifted caller is
-          # left for a hand push (the workflows rule), so the fix-up carries
-          # locks, actions and .limen/ alone.
+          # one uses: line in Renovate's own commit, and fix writes nothing
+          # there on Renovate's branch, leaving what a workflow needs for a
+          # hand push (the workflows rule), so the fix-up carries locks,
+          # actions and .limen/ alone.
           TOKEN: ${{ github.token }}
         run: |
           [ -z "$(git status --porcelain)" ] && { echo "locks and baseline already in sync"; exit 0; }

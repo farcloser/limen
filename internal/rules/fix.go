@@ -422,11 +422,13 @@ func seedIfMissing(root, rule, relPath, content, createdMessage string) Outcome 
 	}
 }
 
-// remediateCI seeds ci.yaml when it is missing and replaces it when it is a
-// released seed nobody edited; a ci.yaml the project edited stays its own,
-// with a note when it does not call the shared lanes yet. Never advisory:
-// the checksum workflow runs fix on every Renovate branch, and an
-// unresolved outcome would fail every bump until a hand edit.
+// remediateCI seeds ci.yaml when it is missing. One that is there is the
+// project's own: its call of the shared lanes is moved when it is by their
+// local path (moveVerifyCall) and the file is otherwise left, with a note
+// when it does not call them yet. That note is never an advisory: the relock
+// workflow runs fix on every Renovate branch, and an unresolved outcome would
+// fail every bump until a hand edit. What fix would write is one on such a
+// branch, where it may not be written (leftForHand).
 func remediateCI(root, rule string, opts FixOptions) Outcome {
 	repository := opts.Policy.Repository
 
@@ -438,6 +440,10 @@ func remediateCI(root, rule string, opts FixOptions) Outcome {
 			Path:    pathWorkflowCI,
 			Message: pathWorkflowCI + ": " + devBuildCallerNotice,
 		}
+	}
+
+	if opts.RenovateBranch && !exists(filepath.Join(root, filepath.FromSlash(pathWorkflowCI))) {
+		return leftForHand(rule, pathWorkflowCI, "is missing")
 	}
 
 	outcome := seedIfMissing(
@@ -454,35 +460,7 @@ func remediateCI(root, rule string, opts FixOptions) Outcome {
 	// The one line of the project's file that is limen's: the call to the
 	// shared lanes, which moved from a local copy to limen's repository.
 	if ciCallsLocalVerify(root, repository) {
-		if opts.SelfRevision == "" {
-			return Outcome{
-				Rule:    rule,
-				Action:  ActionAdvisory,
-				Path:    pathWorkflowCI,
-				Message: pathWorkflowCI + ": " + devBuildCallerNotice,
-			}
-		}
-
-		data, err := readRepoFile(root, pathWorkflowCI)
-		if err != nil {
-			return failed(rule, pathWorkflowCI, err)
-		}
-
-		rewritten := withUses(
-			string(data),
-			reusableVerify,
-			remoteUses(reusableVerify, opts.SelfRevision, opts.SelfVersion),
-		)
-		if e := writeFile(root, pathWorkflowCI, rewritten); e != nil {
-			return failed(rule, pathWorkflowCI, e)
-		}
-
-		return Outcome{
-			Rule:    rule,
-			Action:  ActionMerged,
-			Path:    pathWorkflowCI,
-			Message: pathWorkflowCI + ": the shared lanes are called at " + limenRepository + " " + opts.SelfRevision + " now",
-		}
+		return moveVerifyCall(root, rule, opts)
 	}
 
 	// #nosec G304 -- a fixed path under the caller-designated repository.
@@ -493,6 +471,44 @@ func remediateCI(root, rule string, opts FixOptions) Outcome {
 	}
 
 	return outcome
+}
+
+// moveVerifyCall rewrites a ci.yaml's call of the shared lanes by their local
+// path into one at limen's commit, the rest of the project's file untouched.
+func moveVerifyCall(root, rule string, opts FixOptions) Outcome {
+	if opts.SelfRevision == "" {
+		return Outcome{
+			Rule:    rule,
+			Action:  ActionAdvisory,
+			Path:    pathWorkflowCI,
+			Message: pathWorkflowCI + ": " + devBuildCallerNotice,
+		}
+	}
+
+	if opts.RenovateBranch {
+		return leftForHand(rule, pathWorkflowCI, "calls "+localUses(reusableVerify))
+	}
+
+	data, err := readRepoFile(root, pathWorkflowCI)
+	if err != nil {
+		return failed(rule, pathWorkflowCI, err)
+	}
+
+	rewritten := withUses(
+		string(data),
+		reusableVerify,
+		remoteUses(reusableVerify, opts.SelfRevision, opts.SelfVersion),
+	)
+	if e := writeFile(root, pathWorkflowCI, rewritten); e != nil {
+		return failed(rule, pathWorkflowCI, e)
+	}
+
+	return Outcome{
+		Rule:    rule,
+		Action:  ActionMerged,
+		Path:    pathWorkflowCI,
+		Message: pathWorkflowCI + ": the shared lanes are called at " + limenRepository + " " + opts.SelfRevision + " now",
+	}
 }
 
 // remediateWorkflows brings the .github surface up to the baseline in its two
@@ -517,7 +533,14 @@ func remediateWorkflows(root string, opts FixOptions) []Outcome {
 	}
 
 	if strayVerify(root, opts.Policy.Repository) {
-		out = append(out, removeStrayVerify(root, rule))
+		if opts.RenovateBranch {
+			out = append(
+				out,
+				leftForHand(rule, reusablePath(reusableVerify), "is a copy of the shared lanes, which nothing calls"),
+			)
+		} else {
+			out = append(out, removeStrayVerify(root, rule))
+		}
 	}
 
 	out = append(out,
@@ -534,6 +557,9 @@ func remediateWorkflows(root string, opts FixOptions) []Outcome {
 	switch {
 	case onLane:
 		// The caller above is the release workflow; nothing to seed.
+	case opts.RenovateBranch && !exists(filepath.Join(root, filepath.FromSlash(pathWorkflowRelease))) &&
+		exists(filepath.Join(root, releaseGoFile)):
+		out = append(out, leftForHand(rule, pathWorkflowRelease, "is missing"))
 	case exists(filepath.Join(root, releaseGoFile)):
 		out = append(out, seedIfMissing(root, rule, pathWorkflowRelease, limen.CanonicalWorkflowRelease,
 			"seeded the canonical release workflow (the content is the project's own from here)"))
