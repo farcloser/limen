@@ -293,7 +293,6 @@ func TestAGuardWaitingOutAGraceStillEndsOnASignal(t *testing.T) {
 	t.Parallel()
 
 	started, pid := startGuard(t, "parent of a deaf linger")
-	asked := time.Now()
 
 	if err := started.cmd.Process.Signal(syscall.SIGQUIT); err != nil {
 		t.Fatal(err)
@@ -310,8 +309,11 @@ func TestAGuardWaitingOutAGraceStillEndsOnASignal(t *testing.T) {
 	started.wait(t)
 	waitGone(t, pid)
 
-	if took := time.Since(asked); took >= grace {
-		t.Errorf("the guard ended %s after the request: it sat out the grace instead of ending on the signal", took)
+	// Read, not timed: on a busy machine a guard that ended on the signal is
+	// seen to have ended later than the grace. One that sat the grace out
+	// ends without an error, and says nothing.
+	if written := started.read(t); !strings.Contains(written, "the guard ended: guard: ended by a signal: terminated") {
+		t.Errorf("the guard did not end on the signal:\n%s", written)
 	}
 }
 
