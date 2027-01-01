@@ -63,8 +63,12 @@ builds:
     # The toolpins stamp marks a binary built here: only it reads the go.mod
     # copies the before hook embedded, so a development build made after a
     # local dry run, which leaves the copies in place, embeds them unread.
+    # A darwin binary names our macOS floor as the oldest system it runs on
+    # (macos_floor in build-go.just); left unsaid, the Go linker writes an
+    # older default of its own.
     ldflags:
       - -s -w -X main.version={{ .Version }} -X github.com/farcloser/limen/internal/toolpins.stamp=release
+      - '{{ if eq .Os "darwin" }}-macos=15.0{{ end }}'
     # Exactly the `platforms` of .hermetic/hermetic.toml.
     targets:
       - darwin_arm64
@@ -105,6 +109,7 @@ builds:
           - osusergo
     ldflags:
       - -s -w
+      - '{{ if eq .Os "darwin" }}-macos=15.0{{ end }}'
     targets:
       - darwin_arm64
       - linux_amd64

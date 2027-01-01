@@ -28,6 +28,15 @@ release *args:
     # default lane still releases: the signed tag IS the release (a Go module, a
     # tap, a configuration). --local --dry-run and --ci run goreleaser, so they require it.
     has_goreleaser() { [ -f .release-go.yaml ]; }
+    # macos_floor of build-go.just, which an import with no module cannot
+    # read, for the C goreleaser's cgo builds compile on a Mac: in the
+    # compiler's command, which the go command keys its cache on. A build
+    # that names its own CC, as every cross build does, names its own floor.
+    if [ "$(uname -s)" = Darwin ] && command -v go >/dev/null 2>&1; then
+        CC="$(go env CC) -mmacosx-version-min=${BUILD_GO_MACOS:-15.0}"
+        CXX="$(go env CXX) -mmacosx-version-min=${BUILD_GO_MACOS:-15.0}"
+        export CC CXX
+    fi
     require_goreleaser() {
         if ! has_goreleaser; then
             echo "this project has no .release-go.yaml — this lane runs goreleaser (see book/recipes.md); a tag-only release is 'just do release vX.Y.Z'." >&2

@@ -46,6 +46,13 @@ cgo_cflags_debug := c_warnings + ' -O0 -g -grecord-gcc-switches -pipe'
 cgo_cxxflags_debug := cgo_cflags_debug + ' -D_GLIBCXX_ASSERTIONS'
 cgo_ldflags := if os() == 'linux' { '-Wl,-z,defs -Wl,-z,relro -Wl,-z,now -Wl,-z,noexecstack' } else { '' }
 
+# The oldest macOS a darwin binary runs on: our floor, said by name. Left
+# unsaid, Go's linker writes an older release and the C compiler builds for
+# the machine it runs on, whose binary no older Mac starts. A project whose
+# code needs a newer system exports BUILD_GO_MACOS; a shell expansion, as
+# go_cgo is in lib.just. release.just says the same for goreleaser.
+macos_floor := '${BUILD_GO_MACOS:-15.0}'
+
 default: release
 
 # Release: reproducible (trimpath, commit-time VCS stamp), stripped, PIE.
@@ -63,6 +70,18 @@ release: (_banner "build go" "release")
         export CGO_CXXFLAGS='{{ cgo_cflags_release }}'
         export CGO_LDFLAGS='{{ cgo_ldflags }}'
         ldflags="-linkmode=external -extldflags=-pie ${ldflags}"
+    fi
+    # -macos is the Go linker's own, read when it links by itself. The C
+    # compiler, which also links, takes the floor in its own command: the go
+    # command keys its cache on that command and not on
+    # MACOSX_DEPLOYMENT_TARGET, so an object compiled before the variable
+    # was set would be linked as it is.
+    if [ "$(go env GOOS)" = darwin ]; then
+        floor="{{ macos_floor }}"
+        CC="$(go env CC) -mmacosx-version-min=${floor}"
+        CXX="$(go env CXX) -mmacosx-version-min=${floor}"
+        export CC CXX
+        ldflags="-macos=${floor} ${ldflags}"
     fi
     ldflags="${ldflags} ${BUILD_GO_LDFLAGS:-}"
     extra=()
@@ -98,6 +117,18 @@ debug: (_banner "build go" "debug")
         export CGO_LDFLAGS='{{ cgo_ldflags }}'
         ldflags="-linkmode=external -extldflags=-pie ${ldflags}"
     fi
+    # -macos is the Go linker's own, read when it links by itself. The C
+    # compiler, which also links, takes the floor in its own command: the go
+    # command keys its cache on that command and not on
+    # MACOSX_DEPLOYMENT_TARGET, so an object compiled before the variable
+    # was set would be linked as it is.
+    if [ "$(go env GOOS)" = darwin ]; then
+        floor="{{ macos_floor }}"
+        CC="$(go env CC) -mmacosx-version-min=${floor}"
+        CXX="$(go env CXX) -mmacosx-version-min=${floor}"
+        export CC CXX
+        ldflags="-macos=${floor} ${ldflags}"
+    fi
     ldflags="${ldflags} ${BUILD_GO_LDFLAGS:-}"
     extra=()
     [ -z "${BUILD_GO_FLAGS:-}" ] || read -ra extra <<<"${BUILD_GO_FLAGS}"
@@ -123,7 +154,20 @@ race: (_banner "build go" "race")
     set -euo pipefail
     export CGO_ENABLED=1
     version=$(git describe --tags --always --dirty 2>/dev/null || echo dev)
-    ldflags="-linkmode=external -X main.version=${version} ${BUILD_GO_LDFLAGS:-}"
+    ldflags="-linkmode=external -X main.version=${version}"
+    # -macos is the Go linker's own, read when it links by itself. The C
+    # compiler, which also links, takes the floor in its own command: the go
+    # command keys its cache on that command and not on
+    # MACOSX_DEPLOYMENT_TARGET, so an object compiled before the variable
+    # was set would be linked as it is.
+    if [ "$(go env GOOS)" = darwin ]; then
+        floor="{{ macos_floor }}"
+        CC="$(go env CC) -mmacosx-version-min=${floor}"
+        CXX="$(go env CXX) -mmacosx-version-min=${floor}"
+        export CC CXX
+        ldflags="-macos=${floor} ${ldflags}"
+    fi
+    ldflags="${ldflags} ${BUILD_GO_LDFLAGS:-}"
     extra=()
     [ -z "${BUILD_GO_FLAGS:-}" ] || read -ra extra <<<"${BUILD_GO_FLAGS}"
     mkdir -p "$LIMEN_BUILD"
