@@ -44,7 +44,7 @@ func endpointFamily(line string) string {
 }
 
 // TestAuditEndpointFamilies: the endpoints a full audit reads are the ones
-// book/github.md's permission table is derived from. A new read lands here
+// the permission table of docs/github.md is derived from. A new read lands here
 // first, and the table moves with it.
 //
 //nolint:paralleltest // serial by design: sets the process environment.
@@ -76,7 +76,7 @@ func TestAuditEndpointFamilies(t *testing.T) {
 
 	slices.Sort(got)
 
-	// Sorted. Each maps to a row of the permission table in book/github.md
+	// Sorted. Each maps to a row of the permission table in docs/github.md
 	// ("Authentication"); a family added here is a row there, or a permission
 	// a row already grants. Three reads run off the compliant path and are
 	// not held here: the code scanning default setup, read when the override
@@ -122,7 +122,7 @@ func TestAuditEndpointFamilies(t *testing.T) {
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf(
-			"endpoint families read by a full audit changed; move book/github.md's permission table with them:\n  %s",
+			"endpoint families read by a full audit changed; move the permission table of docs/github.md with them:\n  %s",
 			strings.Join(got, "\n  "),
 		)
 	}

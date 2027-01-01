@@ -5,7 +5,7 @@ description: How a coding agent contributes to a farcloser repository — its ow
 
 # Contribute
 
-The doctrine is `book/agents.md` in limen ("The workflow"); this is the
+The doctrine is `book/agents.md` in farcloser/regula ("The workflow"); this is the
 procedure. The human's branches — `work`, and anything not named after the
 bot — are the human's: never commit there unless pairing interactively at the
 human's request, and never commit on `main`.
