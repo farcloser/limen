@@ -153,10 +153,11 @@ jobs:
           path: '**/testdata/fuzz/'
           if-no-files-found: ignore
 
-  # The unit tests under the race detector. One leg: the detector finds the
-  # same races on any platform it runs on, and the verify legs run the suite
-  # without it. The recipe passes on a tree with no Go module, so this job is
-  # safe in every repository.
+  # The unit tests under the race detector, once, whatever the repository's
+  # own `test` aggregate names: the verify legs run that aggregate, and only
+  # one that names the race lane runs the detector on each platform. The
+  # recipe passes on a tree with no Go module, so this job is safe in every
+  # repository.
   race:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
