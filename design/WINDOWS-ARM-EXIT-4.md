@@ -560,8 +560,8 @@ afterwards with `Unregister-ScheduledTask -TaskName 'repro-*' -Confirm:$false`.
 ## 7. CI canary
 
 Purpose: reproduce where it happens and name the process that exits 4. One throwaway
-job on a scratch branch, never merged. It ran on 2026-10-02:
-https://github.com/farcloser/limen/actions/runs/36966394838 (result in 7.1).
+job on a scratch branch, never merged. It ran on 2026-10-02, as run 36966394838 of
+this repository, which GitHub no longer has (result in 7.1).
 
 `canary.just` on the scratch branch, imported nowhere:
 
