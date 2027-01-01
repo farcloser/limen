@@ -255,7 +255,7 @@ opt-out.emulation = "shellcheck publishes one Windows build, for x86-64"
 
 [tools.lychee]
 source = "https://github.com/lycheeverse/lychee/releases/download/{tag}/lychee-{arch}-{os}.{ext}"
-version = "0.24.2"
+version = "0.25.0"
 tag = "lychee-v{version}"
 ext = { default = "tar.gz", windows = "zip" }
 provides = { lychee = "lychee-{arch}-{os}/lychee{exe}" }
