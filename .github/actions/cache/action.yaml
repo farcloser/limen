@@ -58,20 +58,18 @@ runs:
     # The tools first: go is one of them, and resolving the Go caches' paths
     # runs it (`hermetic exec`, below), which would download the toolchain the
     # cache holds. The files hermetic downloaded, never the trees it unpacks
-    # from them: a tree holds links, and the tar that actions/cache runs on
-    # Windows is Git's, an MSYS2 program, whose default writes a copy of the
-    # target where a link is asked for; hermetic refuses the tree at its
-    # first use. A downloaded file is plain, named by
-    # its digest, and checked against the lock before it is unpacked, so the
-    # cache decides nothing; the marks that say a tree was checked are outside
-    # this path and never cached. A file the lock no longer names is never
-    # read, so an older entry is a fair start, but for the run that saves:
-    # what it saves would hold every generation before it.
+    # from them: hermetic runs a tree as its store wrote it, unread, so one
+    # restored from a cache would be run on the cache's word. A downloaded
+    # file is plain, named by its digest, and read whole and held to the lock
+    # each time it is unpacked, so the cache decides nothing. A file the lock
+    # no longer names is never read, so an older entry is a fair start, but
+    # for the run that saves: what it saves would hold every generation
+    # before it.
     - id: tools
       if: inputs.mode == 'restore'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: ${{ env.HERMETIC_HOME }}/store/blobs
+        path: ${{ env.HERMETIC_HOME }}/downloads
         key: tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.hermetic/hermetic.lock', '.limen/hermetic.lock') }}
         restore-keys: ${{ !(github.event_name == 'schedule' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) && format('tools-{0}-{1}-', runner.os, runner.arch) || '' }}
 
@@ -87,7 +85,7 @@ runs:
     - if: inputs.mode == 'restore' && steps.tools.outputs.cache-hit != 'true' && (github.event_name == 'schedule' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: ${{ env.HERMETIC_HOME }}/store/blobs
+        path: ${{ env.HERMETIC_HOME }}/downloads
         key: ${{ steps.tools.outputs.cache-primary-key }}
 
     - id: paths

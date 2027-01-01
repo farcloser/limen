@@ -19,8 +19,8 @@ runs:
         # version. One digest covers every platform: the asset is verified
         # against checksums.txt, and checksums.txt against this.
         # renovate: depName=forkcloser/hermetic
-        HERMETIC_VERSION: v0.3.0-alpha.9
-        HERMETIC_CHECKSUMS_SHA256: 6911f5413b6c3de6467961c7b27dadac66767cc2f33aaf13bbafd16faeae929e
+        HERMETIC_VERSION: v0.3.0-alpha.10
+        HERMETIC_CHECKSUMS_SHA256: 9e80dc7fc685806b9bc31165a91a94f70cc66bb192db6c5e19deacb9167bb859
         # The job's own token, for gh alone (the release download and
         # `gh attestation verify`), here and not exported: reads of GitHub's
         # API, before any branch-declared binary runs.
@@ -34,7 +34,7 @@ runs:
         }
         # Two directories of the job's own, outside the checkout and outside
         # every cache: the program, and the one directory hermetic keeps
-        # everything in. Of the second, the cache action restores store/blobs
+        # everything in. Of the second, the cache action restores downloads
         # alone, the files hermetic downloaded, each checked against the lock
         # before it is unpacked; nothing else in it is ever restored.
         program="$(native "${RUNNER_TEMP}/hermetic/program")"
