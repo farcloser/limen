@@ -10,7 +10,7 @@ set quiet
 # Shared private _banner recipe (see lib.just).
 import 'lib.just'
 
-default: limen just tools yaml shell dockerfile commits
+default: limen just yaml shell dockerfile commits
 
 # Go linters live in their own submodule: `just do lint go` runs them all,
 # `just do lint go <recipe>` (e.g. `just do lint go mod`) runs one.
@@ -251,14 +251,6 @@ commits range="": (_banner "lint" "commits") (_go-tool "git-validation" "github.
     elif [ ! -f .lint-signers ]; then
         echo "warning: no .lint-signers: commit signatures are not checked — list every author, <email> namespaces=\"git\" <public key>" >&2
     fi
-
-# What each tool's source serves today is what the lock records: hermetic
-# resolves every tool again, for every platform, holds each file to the
-# evidence the manifest names, and writes nothing (needs network). Whether the
-# lock still matches the manifest is not this lane's: a stale lock runs no
-# recipe at all, and `hermetic lock` is its repair.
-tools: (_banner "lint" "tools")
-    {{ hermetic_api }} verify
 
 # The files derived from a pin (.converge, book/tooling.md) are what the
 # project's `converge` recipe makes of the tree as it stands. Named, never in

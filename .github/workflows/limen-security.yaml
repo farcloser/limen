@@ -53,6 +53,9 @@ jobs:
       # .justfile names the shared scans and adds its own (a cgo project scans
       # the packages the native leg cannot load). The shared scans pass on a
       # tree with no Go module, so this job is safe in every repository.
+      # The tools lane resolves every pinned tool again from its source,
+      # GitHub for most, whose unauthenticated limit a shared runner address
+      # has spent: hermetic takes the job's token through the recipe.
       - name: Scan
         # The links lane asks api.github.com whether each github.com commit
         # link exists and hands lychee the token for its own API fallback:
