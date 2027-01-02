@@ -10,7 +10,6 @@ url = "https://github.com/rust-cross/cargo-zigbuild/releases/download/v0.25.1/ca
 digest = "sha256:3d4840346b8dbb613e8aebc1acaac98ce5f34925d305d3f46f1305e19ad7e3e0"
 size = 1017736
 unpack = "tar.xz"
-tree = "sha256:03bf568d90f82fdf5835f10416e8907d7aacba5ce834aa0c7ed0cc959ab97e0e"
 provides = { cargo-zigbuild = "cargo-zigbuild-aarch64-apple-darwin/cargo-zigbuild" }
 
 [tools.cargo-zigbuild.platforms."linux/amd64"]
@@ -18,7 +17,6 @@ url = "https://github.com/rust-cross/cargo-zigbuild/releases/download/v0.25.1/ca
 digest = "sha256:20a4b392889ff06823585df5df214db0ba10d083763efe2aa52f097f3fbb6715"
 size = 1238148
 unpack = "tar.xz"
-tree = "sha256:670fdac5fba24364668d29b73dce8826c8633e417b42dbc35fc095a2a584b0ed"
 provides = { cargo-zigbuild = "cargo-zigbuild-x86_64-unknown-linux-musl/cargo-zigbuild" }
 
 [tools.cargo-zigbuild.platforms."linux/arm64"]
@@ -26,7 +24,6 @@ url = "https://github.com/rust-cross/cargo-zigbuild/releases/download/v0.25.1/ca
 digest = "sha256:87ebabb438bd71cc31c1a8602dd9e1d7c227f84aa120f85d57b3477d3bab9c38"
 size = 1076832
 unpack = "tar.xz"
-tree = "sha256:5aab40e4e79cca251c215e8a6dbcefc11b21bf2475033886d1013e9dc05f64f5"
 provides = { cargo-zigbuild = "cargo-zigbuild-aarch64-unknown-linux-gnu/cargo-zigbuild" }
 
 [tools.cargo-zigbuild.platforms."windows/amd64"]
@@ -34,7 +31,6 @@ url = "https://github.com/rust-cross/cargo-zigbuild/releases/download/v0.25.1/ca
 digest = "sha256:41f3d0b3c155c14d601e2c7a599b588de9e5b7a7ba57021a789d6b5164ba255a"
 size = 1660716
 unpack = "zip"
-tree = "sha256:b10134d8db821a2174541ba5b7b17f27f9de68c8fe77273efb82575b99f0811c"
 provides = { cargo-zigbuild = "cargo-zigbuild.exe" }
 
 [tools.cargo-zigbuild.platforms."windows/arm64"]
@@ -42,7 +38,6 @@ url = "https://github.com/rust-cross/cargo-zigbuild/releases/download/v0.25.1/ca
 digest = "sha256:04080a71a56b186b5951a674263b5870bd46d31eeeb305906668aa6ec44c50fb"
 size = 1550169
 unpack = "zip"
-tree = "sha256:2a523d3136579a6ff1458e036bb0506572f763220ecb2f00b47d7ff8c48195b8"
 provides = { cargo-zigbuild = "cargo-zigbuild.exe" }
 
 [tools.go]
@@ -55,7 +50,6 @@ url = "https://go.dev/dl/go1.27.5.darwin-arm64.tar.gz"
 digest = "sha256:fc3e42ad253316ca380b8c79650e5949a2070035240bcba14020400eef19d2b0"
 size = 68324942
 unpack = "tar.gz"
-tree = "sha256:0bf42a97ae4bc241909028b79bd852de5d50c7af28a9234d43cf4cc90045ac9c"
 provides = { go = "go/bin/go", gofmt = "go/bin/gofmt" }
 
 [tools.go.platforms."linux/amd64"]
@@ -63,7 +57,6 @@ url = "https://go.dev/dl/go1.27.5.linux-amd64.tar.gz"
 digest = "sha256:174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91"
 size = 70771336
 unpack = "tar.gz"
-tree = "sha256:0770a8a5a6f0096cd670687c2e80d84615cd3ed105860dee51f34e7a774e4fee"
 provides = { go = "go/bin/go", gofmt = "go/bin/gofmt" }
 
 [tools.go.platforms."linux/arm64"]
@@ -71,7 +64,6 @@ url = "https://go.dev/dl/go1.27.5.linux-arm64.tar.gz"
 digest = "sha256:6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb"
 size = 67208130
 unpack = "tar.gz"
-tree = "sha256:2894289be09e54ac1078efedb8075121153fc2fbad0f8dc601d9c1e6410c6c70"
 provides = { go = "go/bin/go", gofmt = "go/bin/gofmt" }
 
 [tools.go-windows]
@@ -83,7 +75,6 @@ url = "https://go.dev/dl/go1.27.5.windows-amd64.zip"
 digest = "sha256:d32fac0b088b92c35df5c230fd5e8a71f3b68c5196c5c53dd349cbcb989e1847"
 size = 79174232
 unpack = "zip"
-tree = "sha256:f1e50e60fc797d1f50e671588bf298e3e29f23c957c81baf8006731db37a91ac"
 provides = { go = "go/bin/go.exe", gofmt = "go/bin/gofmt.exe" }
 
 [tools.go-windows.platforms."windows/arm64"]
@@ -91,7 +82,6 @@ url = "https://go.dev/dl/go1.27.5.windows-arm64.zip"
 digest = "sha256:b7e41817ec8dac63a69df507c489b0ea4d958e7fd14fd16e2cf3656b14abf2ef"
 size = 75269911
 unpack = "zip"
-tree = "sha256:607ffb5cb247bd48e6007e11a7f557091c48a8c303e6f4757b26d61cb3c335a7"
 provides = { go = "go/bin/go.exe", gofmt = "go/bin/gofmt.exe" }
 
 [tools.limen]
@@ -105,7 +95,6 @@ url = "https://github.com/farcloser/limen/releases/download/v0.38.0/limen_0.38.0
 digest = "sha256:72dd8369eb65800c668f25669f5f8695771b17f8c8461d51c57156718ed6495a"
 size = 5037676
 unpack = "tar.gz"
-tree = "sha256:1a272db50f7b32545aedeb239d8fd68bb86d4f1a1749054231f73d8f4218351d"
 provides = { limen = "limen", limen-lint-go = "limen-lint-go" }
 
 [tools.limen.platforms."linux/amd64"]
@@ -113,7 +102,6 @@ url = "https://github.com/farcloser/limen/releases/download/v0.38.0/limen_0.38.0
 digest = "sha256:b7e45160917575f8bb1fd796def5236bd8f1795af2765e00f444ba4019d51883"
 size = 5652944
 unpack = "tar.gz"
-tree = "sha256:a281b9d8491429a6afa200ddfdff39576047f335129a2dc26e710514c39729d7"
 provides = { limen = "limen", limen-lint-go = "limen-lint-go" }
 
 [tools.limen.platforms."linux/arm64"]
@@ -121,7 +109,6 @@ url = "https://github.com/farcloser/limen/releases/download/v0.38.0/limen_0.38.0
 digest = "sha256:dcaed1822551deabe2da8613fa58904bb0e6f3a43f52a3861942aff368caf895"
 size = 5136733
 unpack = "tar.gz"
-tree = "sha256:c547f65637d947ef36c99191683cefb60cc2311c0b4d3cd64e9f3261a45565fa"
 provides = { limen = "limen", limen-lint-go = "limen-lint-go" }
 
 [tools.limen.platforms."windows/amd64"]
@@ -129,7 +116,6 @@ url = "https://github.com/farcloser/limen/releases/download/v0.38.0/limen_0.38.0
 digest = "sha256:3e388a7f0a79c6edd7b9122e64c7270574be1cbfb44c8e12223175ab4dcc8aa6"
 size = 5587674
 unpack = "tar.gz"
-tree = "sha256:02a8882ab8706ced608c12da6731856912467ffe5bc4f2f6a183365e1ecfb483"
 provides = { limen = "limen.exe", limen-lint-go = "limen-lint-go.exe" }
 
 [tools.limen.platforms."windows/arm64"]
@@ -137,7 +123,6 @@ url = "https://github.com/farcloser/limen/releases/download/v0.38.0/limen_0.38.0
 digest = "sha256:d5e1c82955bd666eaea55014e79ecb99407ba3851ee6be7721ffd504f4c60a9b"
 size = 5003341
 unpack = "tar.gz"
-tree = "sha256:f3d43921dfcdc01e9f3233e39a11448146881decbfdb80918ca881722f288716"
 provides = { limen = "limen.exe", limen-lint-go = "limen-lint-go.exe" }
 
 [tools.rustup]
@@ -149,7 +134,6 @@ url = "https://static.rust-lang.org/rustup/archive/1.29.4/aarch64-apple-darwin/r
 digest = "sha256:217d1f3386b158fa54c14e234bf59b060abfb955d511e2603e94ace0467796f8"
 size = 11461264
 unpack = "none"
-tree = "sha256:62801303d9e70754fbb662fbd6864260e3f61598b9d1a4ee63b716d2768e6798"
 provides = { rustup-init = "rustup-init" }
 
 [tools.rustup.platforms."linux/amd64"]
@@ -157,7 +141,6 @@ url = "https://static.rust-lang.org/rustup/archive/1.29.4/x86_64-unknown-linux-g
 digest = "sha256:dd881cd289f588cae10e098b675fe77e2dc66cba7246a2ef2381f33a0f363c13"
 size = 21372136
 unpack = "none"
-tree = "sha256:bd67df5c468261aff3257926dcc45912b637f250bc62d83b4ce4b952cfbf4aa4"
 provides = { rustup-init = "rustup-init" }
 
 [tools.rustup.platforms."linux/arm64"]
@@ -165,7 +148,6 @@ url = "https://static.rust-lang.org/rustup/archive/1.29.4/aarch64-unknown-linux-
 digest = "sha256:62688ed6e38d7331725d3d7d6029811188350be85d74f07f6edf22929a8a9125"
 size = 20172352
 unpack = "none"
-tree = "sha256:bd87cfd096986d088bf5351b7403caed9922cac73a992bf00a12892139a5571e"
 provides = { rustup-init = "rustup-init" }
 
 [tools.rustup.platforms."windows/amd64"]
@@ -173,7 +155,6 @@ url = "https://static.rust-lang.org/rustup/archive/1.29.4/x86_64-pc-windows-msvc
 digest = "sha256:0dc87b5146cae6cc2f7dd73ba0c44d5937cdbb50b3937d6a5bb3b9a8f303876b"
 size = 12873728
 unpack = "none"
-tree = "sha256:46bb45cb8036cb6d865bd228e8fdd8aa052d8790d77cd549530dfbeacd746895"
 provides = { rustup-init = "rustup-init.exe" }
 
 [tools.rustup.platforms."windows/arm64"]
@@ -181,7 +162,6 @@ url = "https://static.rust-lang.org/rustup/archive/1.29.4/aarch64-pc-windows-msv
 digest = "sha256:0d1c9c7694cc96d5d578fbc014b0dad3ee9672759a8647e2db36198ba9fa8297"
 size = 11394048
 unpack = "none"
-tree = "sha256:28de8a9fffafe6fd84612560866f9f4a09a7ed4123f683a06cce0cc866b5e5ea"
 provides = { rustup-init = "rustup-init.exe" }
 
 [tools.zig]
@@ -194,7 +174,6 @@ url = "https://ziglang.org/download/0.15.2/zig-aarch64-macos-0.15.2.tar.xz"
 digest = "sha256:3cc2bab367e185cdfb27501c4b30b1b0653c28d9f73df8dc91488e66ece5fa6b"
 size = 50635984
 unpack = "tar.xz"
-tree = "sha256:7b1e7bd7c0a11c9533ec0bfb4072d4149ea1961c1c951179666956d843b086e4"
 provides = { zig = "zig-aarch64-macos-0.15.2/zig" }
 
 [tools.zig.platforms."linux/amd64"]
@@ -202,7 +181,6 @@ url = "https://ziglang.org/download/0.15.2/zig-x86_64-linux-0.15.2.tar.xz"
 digest = "sha256:02aa270f183da276e5b5920b1dac44a63f1a49e55050ebde3aecc9eb82f93239"
 size = 53733924
 unpack = "tar.xz"
-tree = "sha256:b90b3a67340a944a4adeb994d93f92ba8076840e1d7dc90ad93c325127efd2f5"
 provides = { zig = "zig-x86_64-linux-0.15.2/zig" }
 
 [tools.zig.platforms."linux/arm64"]
@@ -210,7 +188,6 @@ url = "https://ziglang.org/download/0.15.2/zig-aarch64-linux-0.15.2.tar.xz"
 digest = "sha256:958ed7d1e00d0ea76590d27666efbf7a932281b3d7ba0c6b01b0ff26498f667f"
 size = 49471996
 unpack = "tar.xz"
-tree = "sha256:7c545051196b78047293627ea1edfa626e8efc3c17308a5a8a015b17d27bff93"
 provides = { zig = "zig-aarch64-linux-0.15.2/zig" }
 
 [tools.zig.platforms."windows/amd64"]
@@ -218,7 +195,6 @@ url = "https://ziglang.org/download/0.15.2/zig-x86_64-windows-0.15.2.zip"
 digest = "sha256:3a0ed1e8799a2f8ce2a6e6290a9ff22e6906f8227865911fb7ddedc3cc14cb0c"
 size = 92614574
 unpack = "zip"
-tree = "sha256:d5cf385c8f6476632a4f918d1be1364b624343a40ee06d6f5da3d7b2ba6e1d46"
 provides = { zig = "zig-x86_64-windows-0.15.2/zig.exe" }
 
 [tools.zig.platforms."windows/arm64"]
@@ -226,5 +202,4 @@ url = "https://ziglang.org/download/0.15.2/zig-aarch64-windows-0.15.2.zip"
 digest = "sha256:b926465f8872bf983422257cd9ec248bb2b270996fbe8d57872cca13b56fc370"
 size = 88464585
 unpack = "zip"
-tree = "sha256:89e296fa6e9cebbfc66c6a403e976ec8ebbeebbff4e57a2e4cf3c9c64d6906ec"
 provides = { zig = "zig-aarch64-windows-0.15.2/zig.exe" }
