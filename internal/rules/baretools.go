@@ -2,12 +2,13 @@ package rules
 
 import (
 	"io/fs"
-	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+
+	"go.farcloser.world/xos"
 )
 
 // The baretools rule: the Go-built tools are run as .build/tools/<name>, where
@@ -165,7 +166,7 @@ func bareTools(root string) []bareToolHit {
 
 	for _, rel := range bareToolsScan(root) {
 		// #nosec G304 -- the repository's own files, enumerated by the rule under root.
-		data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
+		data, err := xos.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
 		if err != nil {
 			continue
 		}

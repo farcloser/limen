@@ -37,6 +37,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"go.farcloser.world/xos"
 )
 
 // File is the declaration's path, at the repository root.
@@ -94,7 +96,7 @@ type Declaration struct {
 // (Declaration{}, false, nil).
 func Load(root string) (Declaration, bool, error) {
 	// #nosec G304 -- caller-designated repository, the tool's contract.
-	data, err := os.ReadFile(filepath.Join(root, File))
+	data, err := xos.ReadFile(filepath.Join(root, File))
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return Declaration{}, false, nil

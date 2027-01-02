@@ -4,10 +4,11 @@
 package github_test
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"go.farcloser.world/xos"
 
 	"github.com/farcloser/limen/internal/github"
 )
@@ -199,7 +200,7 @@ func TestAuditOrgNonCompliant(t *testing.T) {
 		}
 	}
 
-	log, err := os.ReadFile(logPath)
+	log, err := xos.ReadFile(logPath)
 	if err != nil {
 		t.Fatalf("reading call log: %v", err)
 	}
@@ -444,7 +445,7 @@ func TestOrgOverridesValidate(t *testing.T) {
 	dir := t.TempDir()
 
 	file := "org-admins: alice is the org\norg-actions-sha-pinning: pinned by hand\n"
-	if err := os.WriteFile(filepath.Join(dir, github.OverridePath), []byte(file), 0o600); err != nil {
+	if err := xos.WriteFile(filepath.Join(dir, github.OverridePath), []byte(file), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -497,7 +498,7 @@ func TestOrgActionsFixPreservesCompliantPolicy(t *testing.T) {
 		t.Fatal("expected a SHA-pinning change to be planned")
 	}
 
-	log, _ := os.ReadFile(logPath)
+	log, _ := xos.ReadFile(logPath)
 	calls := string(log)
 
 	for _, want := range []string{
@@ -545,7 +546,7 @@ func TestOrgAllowlistNamesLimen(t *testing.T) {
 		}
 	}
 
-	log, _ := os.ReadFile(logPath)
+	log, _ := xos.ReadFile(logPath)
 	if !strings.Contains(string(log), `"patterns_allowed":["octo/*","farcloser/limen/.github/workflows/*@*"]`) ||
 		!strings.Contains(string(log), `"verified_allowed":true`) {
 		t.Errorf("the fix must add the pattern beside the curated list:\n%s", log)
@@ -591,7 +592,7 @@ func planned(t *testing.T, changes []github.Change, check string) *github.Change
 func calls(t *testing.T, logPath string) string {
 	t.Helper()
 
-	log, err := os.ReadFile(logPath)
+	log, err := xos.ReadFile(logPath)
 	if err != nil {
 		t.Fatalf("reading call log: %v", err)
 	}
@@ -753,7 +754,7 @@ func TestAuditOrgDependabotSecurityUpdatesFixed(t *testing.T) {
 		t.Fatalf("applying: %v", err)
 	}
 
-	log, err := os.ReadFile(logPath)
+	log, err := xos.ReadFile(logPath)
 	if err != nil {
 		t.Fatalf("reading call log: %v", err)
 	}

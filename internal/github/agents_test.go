@@ -1,9 +1,10 @@
 package github_test
 
 import (
-	"os"
 	"strings"
 	"testing"
+
+	"go.farcloser.world/xos"
 
 	"github.com/farcloser/limen/internal/github"
 )
@@ -73,7 +74,7 @@ func TestAgentsTeamMissingGrant(t *testing.T) { //nolint:paralleltest // serial:
 		t.Fatalf("planned %d change(s) for the grant, want 1", applied)
 	}
 
-	log, err := os.ReadFile(logPath)
+	log, err := xos.ReadFile(logPath)
 	if err != nil {
 		t.Fatalf("reading call log: %v", err)
 	}
@@ -216,7 +217,7 @@ func TestAuditOrgAgentsTeam(t *testing.T) { //nolint:paralleltest // serial: set
 		}
 	}
 
-	log, err := os.ReadFile(logPath)
+	log, err := xos.ReadFile(logPath)
 	if err != nil {
 		t.Fatalf("reading call log: %v", err)
 	}

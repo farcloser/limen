@@ -6,9 +6,10 @@ import (
 	"encoding/pem"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"testing"
+
+	"go.farcloser.world/xos"
 )
 
 const filePermissions = 0o600
@@ -26,7 +27,7 @@ func Serve(t *testing.T, handler http.Handler) *httptest.Server {
 	roots := filepath.Join(t.TempDir(), "roots.pem")
 	certificate := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})
 
-	if err := os.WriteFile(roots, certificate, filePermissions); err != nil {
+	if err := xos.WriteFile(roots, certificate, filePermissions); err != nil {
 		t.Fatal(err)
 	}
 

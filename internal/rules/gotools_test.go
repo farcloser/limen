@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"go.farcloser.world/xos"
+
 	"github.com/farcloser/limen"
 	"github.com/farcloser/limen/internal/rules"
 )
@@ -119,12 +121,12 @@ func runGoStub(args []string) int {
 			lines = append(lines, "tool "+pkg+" // @"+version, "require "+pkg+" "+version)
 		}
 
-		if gomod, _ := os.ReadFile("go.mod"); len(lines) > 0 && !strings.Contains(string(gomod), stubDep+" ") {
+		if gomod, _ := xos.ReadFile("go.mod"); len(lines) > 0 && !strings.Contains(string(gomod), stubDep+" ") {
 			lines = append(lines, "require "+stubDep+" "+stubDepUpstream+" // indirect")
 		}
 
 		if len(lines) > 0 {
-			if err := os.WriteFile("go.sum", []byte("the fake go's sums\n"), 0o600); err != nil {
+			if err := xos.WriteFile("go.sum", []byte("the fake go's sums\n"), 0o600); err != nil {
 				return 1
 			}
 		}
@@ -144,7 +146,7 @@ func runGoStub(args []string) int {
 		return 0
 	}
 
-	file, err := os.OpenFile("go.mod", os.O_APPEND|os.O_WRONLY, 0o600)
+	file, err := xos.OpenFile("go.mod", os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		return 1
 	}
@@ -301,7 +303,7 @@ func TestGoToolsRequiresDirectives(t *testing.T) {
 
 	rules.Fix(t.Context(), dir, rules.FixOptions{Policy: rules.DefaultPolicy(), ToolPins: limenToolPins()})
 
-	rootMod, _ := os.ReadFile(filepath.Join(dir, "go.mod"))
+	rootMod, _ := xos.ReadFile(filepath.Join(dir, "go.mod"))
 	if string(rootMod) != goModWithTools {
 		t.Errorf("fix rewrote the project's go.mod:\n%s", rootMod)
 	}
@@ -342,7 +344,7 @@ func TestFixGoToolsSeedsWithoutGoMod(t *testing.T) {
 		t.Fatalf("got %s (%s), want merged with the module created", outcome.Action, outcome.Message)
 	}
 
-	toolsMod, err := os.ReadFile(filepath.Join(dir, ".limen", "tools", "go.mod"))
+	toolsMod, err := xos.ReadFile(filepath.Join(dir, ".limen", "tools", "go.mod"))
 	if err != nil {
 		t.Fatalf(".limen/tools/go.mod not created: %v", err)
 	}
@@ -387,7 +389,7 @@ func TestFixGoToolsAddsDirectives(t *testing.T) {
 		t.Fatalf("got %s (%s), want merged", outcome.Action, outcome.Message)
 	}
 
-	toolsMod, err := os.ReadFile(filepath.Join(dir, ".limen", "tools", "go.mod"))
+	toolsMod, err := xos.ReadFile(filepath.Join(dir, ".limen", "tools", "go.mod"))
 	if err != nil {
 		t.Fatalf(".limen/tools/go.mod not created: %v", err)
 	}
@@ -399,7 +401,7 @@ func TestFixGoToolsAddsDirectives(t *testing.T) {
 
 	// The isolated module is seeded too, with its own derived path and the
 	// one directive the fake go appended.
-	isolated, err := os.ReadFile(filepath.Join(dir, ".limen", "tools", "golangci-lint", "go.mod"))
+	isolated, err := xos.ReadFile(filepath.Join(dir, ".limen", "tools", "golangci-lint", "go.mod"))
 	if err != nil {
 		t.Fatalf(".limen/tools/golangci-lint/go.mod not created: %v", err)
 	}
@@ -426,7 +428,7 @@ func TestFixGoToolsAddsDirectives(t *testing.T) {
 func limenRequire(t *testing.T, path, module string) string {
 	t.Helper()
 
-	data, err := os.ReadFile(filepath.Join("..", "..", filepath.FromSlash(path)))
+	data, err := xos.ReadFile(filepath.Join("..", "..", filepath.FromSlash(path)))
 	if err != nil {
 		t.Fatalf("reading limen's %s: %v", path, err)
 	}
@@ -457,7 +459,7 @@ func TestFixGoToolsSeedsAtLimenPins(t *testing.T) {
 		t.Fatalf("got %s (%s), want merged", outcome.Action, outcome.Message)
 	}
 
-	toolsMod, _ := os.ReadFile(filepath.Join(dir, ".limen", "tools", "go.mod"))
+	toolsMod, _ := xos.ReadFile(filepath.Join(dir, ".limen", "tools", "go.mod"))
 
 	for pkg, module := range map[string]string{
 		"github.com/forkcloser/git-validation/cmd/git-validation": "github.com/forkcloser/git-validation",
@@ -475,7 +477,7 @@ func TestFixGoToolsSeedsAtLimenPins(t *testing.T) {
 		t.Errorf("a directive was seeded at @latest:\n%s", toolsMod)
 	}
 
-	isolated, _ := os.ReadFile(filepath.Join(dir, ".limen", "tools", "golangci-lint", "go.mod"))
+	isolated, _ := xos.ReadFile(filepath.Join(dir, ".limen", "tools", "golangci-lint", "go.mod"))
 
 	want := "tool github.com/golangci/golangci-lint/v2/cmd/golangci-lint // @" +
 		limenRequire(t, ".limen/tools/golangci-lint/go.mod", "github.com/golangci/golangci-lint/v2")
@@ -499,7 +501,7 @@ func TestFixGoToolsDevBuildRefusesToSeed(t *testing.T) {
 		t.Fatalf("got %s (%s), want the development-build advisory", outcome.Action, outcome.Message)
 	}
 
-	if toolsMod, _ := os.ReadFile(
+	if toolsMod, _ := xos.ReadFile(
 		filepath.Join(dir, ".limen", "tools", "go.mod"),
 	); strings.Contains(
 		string(toolsMod),
@@ -561,7 +563,7 @@ func TestFixGoToolsAdvisoryWithoutGo(t *testing.T) { // Serial by design: t.Sete
 		t.Errorf("advisory does not say what to do: %s", outcome.Message)
 	}
 
-	data, _ := os.ReadFile(filepath.Join(dir, "go.mod"))
+	data, _ := xos.ReadFile(filepath.Join(dir, "go.mod"))
 	if string(data) != goModBare {
 		t.Errorf("go.mod was modified despite the failure:\n%s", data)
 	}
@@ -578,7 +580,7 @@ func TestPinnedGoDirective(t *testing.T) {
 
 	rules.Fix(t.Context(), dir, rules.FixOptions{Policy: rules.DefaultPolicy(), ToolPins: limenToolPins()})
 
-	toolsMod, err := os.ReadFile(filepath.Join(dir, ".limen", "tools", "go.mod"))
+	toolsMod, err := xos.ReadFile(filepath.Join(dir, ".limen", "tools", "go.mod"))
 	if err != nil {
 		t.Fatalf(".limen/tools/go.mod not created: %v", err)
 	}
@@ -785,7 +787,7 @@ func TestGoToolsIsolatedBelowThisLimen(t *testing.T) {
 func requirementOf(t *testing.T, dir, path, module string) string {
 	t.Helper()
 
-	data, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(path)))
+	data, err := xos.ReadFile(filepath.Join(dir, filepath.FromSlash(path)))
 	if err != nil {
 		t.Fatalf("reading %s: %v", path, err)
 	}
@@ -806,7 +808,7 @@ func limenPinsRequiring(t *testing.T, shared, nilaway string) rules.ToolPins {
 	t.Helper()
 
 	read := func(path string) string {
-		data, err := os.ReadFile(filepath.Join("..", "..", filepath.FromSlash(path)))
+		data, err := xos.ReadFile(filepath.Join("..", "..", filepath.FromSlash(path)))
 		if err != nil {
 			t.Fatalf("reading limen's %s: %v", path, err)
 		}
@@ -936,7 +938,7 @@ func TestGoToolsFloorIsTheToolsOnly(t *testing.T) {
 		t.Fatalf("got %s (%s), want nothing done", outcome.Action, outcome.Message)
 	}
 
-	if data, _ := os.ReadFile(filepath.Join(dir, ".limen", "tools", "go.mod")); string(data) != gomod {
+	if data, _ := xos.ReadFile(filepath.Join(dir, ".limen", "tools", "go.mod")); string(data) != gomod {
 		t.Errorf("fix rewrote a module it had no cause to touch:\n%s", data)
 	}
 }
@@ -971,7 +973,7 @@ func TestFixGoToolsWritesAModuleWholeOrNotAtAll(t *testing.T) {
 		)
 	}
 
-	seeded, _ := os.ReadFile(filepath.Join(dir, filepath.FromSlash(nilaway+"go.mod")))
+	seeded, _ := xos.ReadFile(filepath.Join(dir, filepath.FromSlash(nilaway+"go.mod")))
 	if strings.Contains(string(seeded), "nilaway/cmd/nilaway") || strings.Contains(string(seeded), stubDep) {
 		t.Errorf("the module keeps what the failed write put in it:\n%s", seeded)
 	}
@@ -1028,7 +1030,7 @@ func TestFixGoToolsPutsBackAModuleItCouldNotRaise(t *testing.T) {
 	}
 
 	for name, want := range map[string]string{"go.mod": gomod, "go.sum": gosum} {
-		if got, _ := os.ReadFile(filepath.Join(dir, ".limen", "tools", name)); string(got) != want {
+		if got, _ := xos.ReadFile(filepath.Join(dir, ".limen", "tools", name)); string(got) != want {
 			t.Errorf("%s is not as it was after the failed write:\n%s", name, got)
 		}
 	}

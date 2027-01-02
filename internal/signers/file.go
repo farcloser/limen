@@ -4,9 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 
 	"go.farcloser.world/filesystem"
+	"go.farcloser.world/xos"
 )
 
 // filePermissions is the mode asked for the file written, before the umask:
@@ -16,7 +16,7 @@ const filePermissions = 0o644
 // Load reads the allowed-signers file at path. A file that is not there is
 // an empty list: the first key added creates it.
 func Load(path string) (List, error) {
-	data, err := os.ReadFile(path) // #nosec G304 -- the file the caller designates, the command's contract.
+	data, err := xos.ReadFile(path) // #nosec G304 -- the file the caller designates, the command's contract.
 	if errors.Is(err, fs.ErrNotExist) {
 		return List{}, nil
 	}

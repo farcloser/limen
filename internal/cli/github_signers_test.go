@@ -24,6 +24,8 @@ import (
 	"sync"
 	"testing"
 
+	"go.farcloser.world/xos"
+
 	"github.com/farcloser/limen/internal/github/githubtest"
 )
 
@@ -51,7 +53,7 @@ func signingKey(t *testing.T, dir, name string) (private, public, fingerprint st
 		t.Fatalf("ssh-keygen -l: %v\n%s", err, listed)
 	}
 
-	text, err := os.ReadFile(private + ".pub")
+	text, err := xos.ReadFile(private + ".pub")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +137,7 @@ func newFleet(t *testing.T, signingKeyPath string) *fleet {
 	) + "\n" +
 		"[gpg]\n\tformat = ssh\n[init]\n\tdefaultBranch = main\n"
 
-	if err := os.WriteFile(config, []byte(text), 0o600); err != nil {
+	if err := xos.WriteFile(config, []byte(text), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -163,12 +165,12 @@ func (f *fleet) repository(name, signers string) {
 	gitOut(f.t, f.dir, "init", "--quiet", "--bare", f.bare(name))
 	gitOut(f.t, f.dir, "init", "--quiet", work)
 
-	if err := os.WriteFile(filepath.Join(work, "README.md"), []byte("# "+name+"\n"), 0o600); err != nil {
+	if err := xos.WriteFile(filepath.Join(work, "README.md"), []byte("# "+name+"\n"), 0o600); err != nil {
 		f.t.Fatal(err)
 	}
 
 	if signers != "" {
-		if err := os.WriteFile(filepath.Join(work, ".lint-signers"), []byte(signers), 0o600); err != nil {
+		if err := xos.WriteFile(filepath.Join(work, ".lint-signers"), []byte(signers), 0o600); err != nil {
 			f.t.Fatal(err)
 		}
 	}
@@ -183,7 +185,7 @@ func (f *fleet) advance(name, file string) {
 	f.t.Helper()
 
 	work := filepath.Join(f.dir, name+".work")
-	if err := os.WriteFile(filepath.Join(work, file), []byte(file+"\n"), 0o600); err != nil {
+	if err := xos.WriteFile(filepath.Join(work, file), []byte(file+"\n"), 0o600); err != nil {
 		f.t.Fatal(err)
 	}
 
@@ -286,7 +288,7 @@ func (f *fleet) serve(w http.ResponseWriter, r *http.Request) {
 // listRepositories answers the organization's listing: every bare
 // repository under the fleet's directory.
 func (f *fleet) listRepositories(w http.ResponseWriter) {
-	entries, err := os.ReadDir(f.dir)
+	entries, err := xos.ReadDir(f.dir)
 	if err != nil {
 		f.t.Error(err)
 	}
@@ -535,7 +537,7 @@ func TestRolloutRetiresWhereTheKeyIsListed(t *testing.T) {
 
 	// The file is what the local command writes from the same start.
 	local := filepath.Join(t.TempDir(), ".lint-signers")
-	if err := os.WriteFile(local, []byte(listed), 0o600); err != nil {
+	if err := xos.WriteFile(local, []byte(listed), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -543,7 +545,7 @@ func TestRolloutRetiresWhereTheKeyIsListed(t *testing.T) {
 		t.Fatalf("limen signers retire: exit %d: %s", retireCode, out)
 	}
 
-	want, err := os.ReadFile(local)
+	want, err := xos.ReadFile(local)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -768,7 +770,7 @@ func TestRolloutTakesNoBranchOnItsName(t *testing.T) {
 
 				planted := listed + signersLine("other@example.test", "", otherPublic)
 				for file, text := range map[string]string{".lint-signers": planted, "planted.txt": "planted\n"} {
-					if err := os.WriteFile(filepath.Join(work, file), []byte(text), 0o600); err != nil {
+					if err := xos.WriteFile(filepath.Join(work, file), []byte(text), 0o600); err != nil {
 						t.Fatal(err)
 					}
 				}
@@ -964,7 +966,7 @@ func TestRolloutTakesNoBranchOnItsName(t *testing.T) {
 			gitOut(t, work, "reset", "--quiet", "--hard", "origin/main")
 
 			file := filepath.Join(work, ".lint-signers")
-			if err := os.WriteFile(
+			if err := xos.WriteFile(
 				file,
 				[]byte(listed+signersLine("other@example.test", "", otherPublic)),
 				0o600,

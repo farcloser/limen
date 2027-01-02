@@ -1,11 +1,12 @@
 package limen_test
 
 import (
-	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
+
+	"go.farcloser.world/xos"
 )
 
 // TestGoModuleStatementCopiesAgree: the statement that lists the Go modules a
@@ -16,7 +17,7 @@ import (
 func TestGoModuleStatementCopiesAgree(t *testing.T) {
 	t.Parallel()
 
-	lib, err := os.ReadFile(filepath.Join(".limen", "just", "lib.just"))
+	lib, err := xos.ReadFile(filepath.Join(".limen", "just", "lib.just"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +36,7 @@ func TestGoModuleStatementCopiesAgree(t *testing.T) {
 	}
 
 	for _, file := range files {
-		data, err := os.ReadFile(file)
+		data, err := xos.ReadFile(file)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -77,7 +78,7 @@ func TestLimenRequiresNoExternalModule(t *testing.T) {
 		return strings.HasPrefix(module, "go.farcloser.world/") || strings.HasPrefix(module, "golang.org/x/")
 	}
 
-	gomod, err := os.ReadFile("go.mod")
+	gomod, err := xos.ReadFile("go.mod")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +99,7 @@ func TestLimenRequiresNoExternalModule(t *testing.T) {
 		t.Error("go.mod was read as requiring nothing: the test no longer reads it")
 	}
 
-	gosum, err := os.ReadFile("go.sum")
+	gosum, err := xos.ReadFile("go.sum")
 	if err != nil {
 		t.Fatal(err)
 	}

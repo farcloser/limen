@@ -14,6 +14,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"go.farcloser.world/xos"
 )
 
 // releaseGoMinimal is a goreleaser configuration that builds, archives,
@@ -48,7 +50,7 @@ func releaseTree(t *testing.T) string {
 	t.Helper()
 
 	dir := t.TempDir()
-	if err := os.CopyFS(filepath.Join(dir, ".limen", "just"), os.DirFS(filepath.Join(".limen", "just"))); err != nil {
+	if err := xos.CopyFS(filepath.Join(dir, ".limen", "just"), xos.DirFS(filepath.Join(".limen", "just"))); err != nil {
 		t.Fatal(err)
 	}
 
@@ -57,7 +59,7 @@ func releaseTree(t *testing.T) string {
 		".release-go.yaml": releaseGoMinimal,
 		".gitignore":       ".build/\n",
 	} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
+		if err := xos.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -296,7 +298,7 @@ func github(t *testing.T, status int, releases ...published) *hub {
 
 	t.Cleanup(func() { _ = server.Close() })
 
-	if err := os.WriteFile(
+	if err := xos.WriteFile(
 		filepath.Join(dir, "config.yml"),
 		[]byte("http_unix_socket: "+socket+"\n"),
 		0o600,
@@ -628,7 +630,7 @@ func TestReleaseCIRebuildRefusesDirtyTree(t *testing.T) {
 	requireUnix(t)
 
 	dir := releaseRepo(t, "v1.2.3.4")
-	if err := os.WriteFile(filepath.Join(dir, "stray"), []byte("x"), 0o600); err != nil {
+	if err := xos.WriteFile(filepath.Join(dir, "stray"), []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -710,7 +712,7 @@ func planRepo(t *testing.T) string {
 	t.Helper()
 
 	dir := releaseRepo(t, "v1.2.3")
-	if err := os.WriteFile(filepath.Join(dir, ".justfile"), []byte(planJustfile), 0o600); err != nil {
+	if err := xos.WriteFile(filepath.Join(dir, ".justfile"), []byte(planJustfile), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -761,7 +763,7 @@ func TestReleaseLegsPrintsThePlanOnOneLine(t *testing.T) {
 				t.Errorf("release-legs: %v\ngot  %swant %s%s", err, out, want, stderr.String())
 			}
 
-			args, _ := os.ReadFile(filepath.Join(dir, "plan.args"))
+			args, _ := xos.ReadFile(filepath.Join(dir, "plan.args"))
 			if string(args) != given.want {
 				t.Errorf("release-plan was given %q, want %q", args, given.want)
 			}
@@ -870,7 +872,7 @@ func legsOf(t *testing.T, dir string, files ...string) {
 			t.Fatal(err)
 		}
 
-		if err := os.WriteFile(path, []byte(file), 0o600); err != nil {
+		if err := xos.WriteFile(path, []byte(file), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -889,7 +891,7 @@ func TestReleaseGatherPutsEveryLegsAssetsUnderAssets(t *testing.T) {
 	)
 	run(t, dir, nil, "just", "do", "release-gather", "legs")
 
-	entries, err := os.ReadDir(filepath.Join(dir, ".build", "assets"))
+	entries, err := xos.ReadDir(filepath.Join(dir, ".build", "assets"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -897,7 +899,7 @@ func TestReleaseGatherPutsEveryLegsAssetsUnderAssets(t *testing.T) {
 	got := map[string]string{}
 
 	for _, entry := range entries {
-		content, _ := os.ReadFile(filepath.Join(dir, ".build", "assets", entry.Name()))
+		content, _ := xos.ReadFile(filepath.Join(dir, ".build", "assets", entry.Name()))
 		got[entry.Name()] = string(content)
 	}
 
@@ -927,7 +929,7 @@ func TestReleaseGatherTakesOneLeg(t *testing.T) {
 	run(t, dir, nil, "just", "do", "release-gather", "legs")
 
 	for _, name := range []string{"tool_linux_amd64.tar.gz", "tool_darwin_arm64.tar.gz"} {
-		content, _ := os.ReadFile(filepath.Join(dir, ".build", "assets", name))
+		content, _ := xos.ReadFile(filepath.Join(dir, ".build", "assets", name))
 		if string(content) != "all/"+name {
 			t.Errorf(".build/assets/%s holds %q, want the leg's file", name, content)
 		}
@@ -945,7 +947,7 @@ func TestReleaseGatherTakesNamesThatReadAsNumbers(t *testing.T) {
 	run(t, dir, nil, "just", "do", "release-gather", "legs")
 
 	for name, leg := range map[string]string{"1.0": "linux-amd64", "1.00": "wasm", "1e0": "wasm", "0x1": "wasm"} {
-		content, _ := os.ReadFile(filepath.Join(dir, ".build", "assets", name))
+		content, _ := xos.ReadFile(filepath.Join(dir, ".build", "assets", name))
 		if string(content) != leg+"/"+name {
 			t.Errorf(".build/assets/%s holds %q, want the file of %s", name, content, leg)
 		}
@@ -1081,7 +1083,7 @@ func TestReleaseGatherRefusesANameOnlyUnixCarries(t *testing.T) {
 				t.Errorf("%s in a name two legs wrote must be refused saying %q: %v\n%s", name, given.says, err, out)
 			}
 
-			content, _ := os.ReadFile(filepath.Join(dir, ".build", "assets", given.file))
+			content, _ := xos.ReadFile(filepath.Join(dir, ".build", "assets", given.file))
 			if string(content) != "linux-amd64/"+given.file {
 				t.Errorf("the first leg's file was replaced: %q", content)
 			}

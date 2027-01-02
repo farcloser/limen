@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"go.farcloser.world/xos"
 	"go.yaml.in/yaml/v4"
 )
 
@@ -53,7 +54,7 @@ func readBaseline(dir string) ([]byte, error) {
 
 	for {
 		// current is the caller's working directory, its -C argument, or a parent of it.
-		data, err := os.ReadFile(filepath.Join(current, BaselineFile)) // #nosec G304 -- see above.
+		data, err := xos.ReadFile(filepath.Join(current, BaselineFile)) // #nosec G304 -- see above.
 		if err == nil {
 			return data, nil
 		}
@@ -158,7 +159,7 @@ func modulePrefix(module string) string {
 // modulePath is the module directive of dir's go.mod.
 func modulePath(dir string) (string, error) {
 	// dir is the caller's working directory or its -C argument.
-	data, err := os.ReadFile(filepath.Join(dir, goModFile)) // #nosec G304 -- see above.
+	data, err := xos.ReadFile(filepath.Join(dir, goModFile)) // #nosec G304 -- see above.
 	if err != nil {
 		return "", fmt.Errorf("%w: %w", ErrModule, err)
 	}
@@ -177,7 +178,7 @@ func modulePath(dir string) (string, error) {
 // and the error when it exists and is not a mapping.
 func readOverlay(dir string) (document, bool, error) {
 	// dir is the caller's working directory or its -C argument.
-	data, err := os.ReadFile(filepath.Join(dir, OverlayFile)) // #nosec G304 -- see above.
+	data, err := xos.ReadFile(filepath.Join(dir, OverlayFile)) // #nosec G304 -- see above.
 	if err != nil {
 		if os.IsNotExist(err) {
 			return document{}, false, nil

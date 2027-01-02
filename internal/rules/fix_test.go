@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"go.farcloser.world/xos"
+
 	"github.com/farcloser/limen"
 	"github.com/farcloser/limen/internal/license"
 	"github.com/farcloser/limen/internal/repository"
@@ -25,12 +27,12 @@ func bootstrapOpts() rules.FixOptions {
 // way the release hook copies them. A read failure leaves them empty, which
 // the seeding tests then report as the development-build advisory.
 func limenToolPins() rules.ToolPins {
-	shared, _ := os.ReadFile(filepath.Join("..", "..", ".limen", "tools", "go.mod"))
+	shared, _ := xos.ReadFile(filepath.Join("..", "..", ".limen", "tools", "go.mod"))
 	isolated := map[string]string{}
 
 	mods, _ := filepath.Glob(filepath.Join("..", "..", ".limen", "tools", "*", "go.mod"))
 	for _, mod := range mods {
-		if data, err := os.ReadFile(mod); err == nil {
+		if data, err := xos.ReadFile(mod); err == nil {
 			isolated[filepath.Base(filepath.Dir(mod))] = string(data)
 		}
 	}
@@ -121,7 +123,7 @@ func TestFixAppendsRequiredGitignore(t *testing.T) {
 		t.Fatalf("gitignore action = %s (%s), want merged", o.Action, o.Message)
 	}
 
-	data, _ := os.ReadFile(filepath.Join(dir, ".gitignore"))
+	data, _ := xos.ReadFile(filepath.Join(dir, ".gitignore"))
 	if want := own + "\n\n# Required by limen (book/mandatory-files.md, \".gitignore\").\n" +
 		"/.build\n/_scratch\n.claude\n"; string(data) != want {
 		t.Errorf(".gitignore after fix:\n%q\nwant:\n%q", data, want)
@@ -199,7 +201,7 @@ func TestFixJustfileRegimes(t *testing.T) {
 		t.Fatalf("missing Justfile: %s, want created", o.Action)
 	}
 
-	data, _ := os.ReadFile(filepath.Join(seeded, ".justfile"))
+	data, _ := xos.ReadFile(filepath.Join(seeded, ".justfile"))
 	if !strings.Contains(string(data), rules.CanonicalJustfileImport) || !strings.HasSuffix(string(data), "\n") {
 		t.Errorf("seed must carry the import and end in a newline, got: %q", data)
 	}
@@ -212,7 +214,7 @@ func TestFixJustfileRegimes(t *testing.T) {
 		t.Fatalf("Justfile without the import: %s, want merged", o.Action)
 	}
 
-	data, _ = os.ReadFile(filepath.Join(merged, ".justfile"))
+	data, _ = xos.ReadFile(filepath.Join(merged, ".justfile"))
 	if !strings.Contains(string(data), "hand-rolled") ||
 		!strings.Contains(string(data), rules.CanonicalJustfileImport) {
 		t.Errorf("merge must keep the project's recipes and add the import, got: %q", data)
@@ -226,7 +228,7 @@ func TestFixJustfileRegimes(t *testing.T) {
 	})
 	rules.Fix(t.Context(), former, bootstrapOpts())
 
-	data, _ = os.ReadFile(filepath.Join(former, ".justfile"))
+	data, _ = xos.ReadFile(filepath.Join(former, ".justfile"))
 	if !strings.Contains(string(data), "\nsecurity: do::security::default\n") {
 		t.Errorf("fix over a former security workflow must append the recipe, got: %q", data)
 	}
@@ -242,7 +244,7 @@ func TestFixJustfileRegimes(t *testing.T) {
 		t.Fatalf("Justfile without the security recipe: %s (%s), want merged appending it", o.Action, o.Message)
 	}
 
-	data, _ = os.ReadFile(filepath.Join(noSecurity, ".justfile"))
+	data, _ = xos.ReadFile(filepath.Join(noSecurity, ".justfile"))
 	if !strings.HasPrefix(string(data), withImport) ||
 		!strings.Contains(string(data), "\nsecurity: do::security::default\n") {
 		t.Errorf("the recipe must be appended after the project's content, got: %q", data)
@@ -256,7 +258,7 @@ func TestFixJustfileRegimes(t *testing.T) {
 		t.Fatalf("compliant Justfile: %s, want none", o.Action)
 	}
 
-	data, _ = os.ReadFile(filepath.Join(untouched, ".justfile"))
+	data, _ = xos.ReadFile(filepath.Join(untouched, ".justfile"))
 	if string(data) != own {
 		t.Error("a compliant Justfile must never be modified")
 	}
@@ -285,7 +287,7 @@ func TestFixOverwritesDriftedEditorconfig(t *testing.T) {
 		t.Fatalf("editorconfig action = %s, want overwrote", o.Action)
 	}
 
-	data, _ := os.ReadFile(filepath.Join(dir, ".editorconfig"))
+	data, _ := xos.ReadFile(filepath.Join(dir, ".editorconfig"))
 	if string(data) != rules.CanonicalEditorconfig {
 		t.Error("editorconfig was not reset to the canonical exactly")
 	}
@@ -356,7 +358,7 @@ func TestFixOverwritesDriftedShellcheck(t *testing.T) {
 		t.Fatalf("shellcheck action = %s, want overwrote", o.Action)
 	}
 
-	data, _ := os.ReadFile(filepath.Join(dir, ".limen", ".shellcheckrc"))
+	data, _ := xos.ReadFile(filepath.Join(dir, ".limen", ".shellcheckrc"))
 	if string(data) != rules.CanonicalShellcheckrc {
 		t.Errorf("shellcheck was not reset to the canonical exactly:\n%s", data)
 	}
@@ -381,7 +383,7 @@ func TestFixKeepsLowercaseReadme(t *testing.T) {
 		t.Fatalf("readme action = %s (%s), want none", o.Action, o.Message)
 	}
 
-	entries, err := os.ReadDir(dir)
+	entries, err := xos.ReadDir(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -392,7 +394,7 @@ func TestFixKeepsLowercaseReadme(t *testing.T) {
 		}
 	}
 
-	if data, _ := os.ReadFile(filepath.Join(dir, "readme.md")); string(data) != body {
+	if data, _ := xos.ReadFile(filepath.Join(dir, "readme.md")); string(data) != body {
 		t.Errorf("readme.md was rewritten:\n%s", data)
 	}
 }
@@ -417,7 +419,7 @@ func TestShellcheckrcIsUnconditional(t *testing.T) {
 		t.Fatalf("shellcheck action = %s, want created", o.Action)
 	}
 
-	data, _ := os.ReadFile(filepath.Join(dir, ".limen", ".shellcheckrc"))
+	data, _ := xos.ReadFile(filepath.Join(dir, ".limen", ".shellcheckrc"))
 	if string(data) != rules.CanonicalShellcheckrc {
 		t.Errorf("seeded .shellcheckrc is not the canonical:\n%s", data)
 	}
@@ -442,12 +444,12 @@ func TestFixAgents(t *testing.T) {
 		t.Fatalf("agents outcomes = %v, want two creations", got)
 	}
 
-	data, _ := os.ReadFile(filepath.Join(dir, "AGENTS.md"))
+	data, _ := xos.ReadFile(filepath.Join(dir, "AGENTS.md"))
 	if string(data) != rules.CanonicalAgents {
 		t.Error("created AGENTS.md does not equal the canonical")
 	}
 
-	data, _ = os.ReadFile(filepath.Join(dir, "CLAUDE.md"))
+	data, _ = xos.ReadFile(filepath.Join(dir, "CLAUDE.md"))
 	if string(data) != limen.CanonicalClaudeSeed {
 		t.Errorf("seeded CLAUDE.md = %q, want the import line", data)
 	}
@@ -463,12 +465,12 @@ func TestFixAgents(t *testing.T) {
 		t.Fatalf("agents outcomes = %v, want overwrote + none", got)
 	}
 
-	data, _ = os.ReadFile(filepath.Join(drifted, "AGENTS.md"))
+	data, _ = xos.ReadFile(filepath.Join(drifted, "AGENTS.md"))
 	if string(data) != rules.CanonicalAgents {
 		t.Errorf("AGENTS.md was not reset to the canonical exactly:\n%s", data)
 	}
 
-	data, _ = os.ReadFile(filepath.Join(drifted, "CLAUDE.md"))
+	data, _ = xos.ReadFile(filepath.Join(drifted, "CLAUDE.md"))
 	if string(data) != "@AGENTS.md\n\n## Mine\n" {
 		t.Errorf("a project-owned CLAUDE.md was touched:\n%s", data)
 	}
@@ -489,7 +491,7 @@ func TestFixGitattributes(t *testing.T) {
 		t.Fatalf("gitattributes action = %s, want created", o.Action)
 	}
 
-	data, _ := os.ReadFile(filepath.Join(dir, ".gitattributes"))
+	data, _ := xos.ReadFile(filepath.Join(dir, ".gitattributes"))
 	if string(data) != rules.CanonicalGitattributes {
 		t.Error("created .gitattributes does not equal the canonical")
 	}
@@ -506,7 +508,7 @@ func TestFixGitattributes(t *testing.T) {
 		t.Fatalf("gitattributes action = %s, want overwrote", o.Action)
 	}
 
-	data, _ = os.ReadFile(filepath.Join(drifted, ".gitattributes"))
+	data, _ = xos.ReadFile(filepath.Join(drifted, ".gitattributes"))
 	if string(data) != rules.CanonicalGitattributes {
 		t.Errorf(".gitattributes was not reset to the canonical exactly:\n%s", data)
 	}
@@ -527,7 +529,7 @@ func TestFixCreatesMissingShellcheck(t *testing.T) {
 		t.Fatalf("shellcheck action = %s, want created", o.Action)
 	}
 
-	data, _ := os.ReadFile(filepath.Join(dir, ".limen", ".shellcheckrc"))
+	data, _ := xos.ReadFile(filepath.Join(dir, ".limen", ".shellcheckrc"))
 	if string(data) != rules.CanonicalShellcheckrc {
 		t.Error("created .limen/.shellcheckrc does not equal the canonical")
 	}
@@ -578,12 +580,12 @@ func TestFixWorkflows(t *testing.T) {
 		}
 	}
 
-	data, _ := os.ReadFile(filepath.Join(dir, filepath.FromSlash(".github/workflows/relock.yaml")))
+	data, _ := xos.ReadFile(filepath.Join(dir, filepath.FromSlash(".github/workflows/relock.yaml")))
 	if string(data) != limen.CanonicalWorkflowRelock {
 		t.Error("relock workflow was not reset to the canonical")
 	}
 
-	custom, _ := os.ReadFile(filepath.Join(dir, filepath.FromSlash(".github/workflows/ci.yaml")))
+	custom, _ := xos.ReadFile(filepath.Join(dir, filepath.FromSlash(".github/workflows/ci.yaml")))
 	if string(custom) != "name: my-own-ci\n" {
 		t.Error("the project's own ci workflow was modified")
 	}
@@ -626,7 +628,7 @@ func TestCIEditedLeftAlone(t *testing.T) {
 		t.Error("fix should note that the project's ci.yaml does not call limen-verify.yaml")
 	}
 
-	if got, _ := os.ReadFile(filepath.Join(root, ".github", "workflows", "ci.yaml")); string(got) != own {
+	if got, _ := xos.ReadFile(filepath.Join(root, ".github", "workflows", "ci.yaml")); string(got) != own {
 		t.Error("fix must leave an edited ci.yaml untouched")
 	}
 }

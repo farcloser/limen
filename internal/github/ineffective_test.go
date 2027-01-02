@@ -1,9 +1,10 @@
 package github_test
 
 import (
-	"os"
 	"strings"
 	"testing"
+
+	"go.farcloser.world/xos"
 
 	"github.com/farcloser/limen/internal/github"
 )
@@ -124,7 +125,7 @@ func TestAutoMergeNotPlannedOnFreePrivate(t *testing.T) { //nolint:paralleltest 
 			t.Errorf("%s: auto-merge planned %v, want %v (%s)", name, planned, plan.planned, finding.Message)
 		}
 
-		log, _ := os.ReadFile(logPath)
+		log, _ := xos.ReadFile(logPath)
 		if wrote := strings.Contains(string(log), "allow_auto_merge"); wrote != plan.planned {
 			t.Errorf("%s: allow_auto_merge written %v, want %v", name, wrote, plan.planned)
 		}

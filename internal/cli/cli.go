@@ -18,6 +18,8 @@ import (
 	"strings"
 	"time"
 
+	"go.farcloser.world/xos"
+
 	"github.com/farcloser/limen/internal/github"
 	"github.com/farcloser/limen/internal/license"
 	"github.com/farcloser/limen/internal/repository"
@@ -498,7 +500,7 @@ func dirEmpty(root string) bool {
 		return false
 	}
 
-	entries, err := os.ReadDir(root)
+	entries, err := xos.ReadDir(root)
 
 	return err == nil && len(entries) == 0
 }

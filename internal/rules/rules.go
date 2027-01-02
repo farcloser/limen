@@ -14,6 +14,8 @@ import (
 	"slices"
 	"strings"
 
+	"go.farcloser.world/xos"
+
 	"github.com/farcloser/limen"
 	"github.com/farcloser/limen/internal/license"
 )
@@ -353,7 +355,7 @@ func normalizeIgnorePattern(line string) (pattern string, negated bool) {
 // since), which the fixer seeds under its new name and the old copy outlives.
 // The directory is limen's alone, so a file there is never the project's.
 func strayJustModules(root string) []string {
-	entries, err := os.ReadDir(filepath.Join(root, ".limen", "just"))
+	entries, err := xos.ReadDir(filepath.Join(root, ".limen", "just"))
 	if err != nil {
 		return nil
 	}
@@ -822,7 +824,7 @@ func joinIDs(ids []license.ID) string {
 // carries the failing path, so it travels unwrapped.
 func readRepoFile(root, relPath string) ([]byte, error) {
 	// #nosec G304 -- See doc comment.
-	return os.ReadFile(filepath.Join(root, filepath.FromSlash(relPath))) //nolint:wrapcheck // See doc comment.
+	return xos.ReadFile(filepath.Join(root, filepath.FromSlash(relPath))) //nolint:wrapcheck // See doc comment.
 }
 
 // findFirst returns the first of names that exists directly under root.
@@ -845,7 +847,7 @@ func findFirst(root string, names ...string) (string, bool) {
 // readme.md too and would report README.md. The exact spelling wins when a
 // case-sensitive filesystem holds both.
 func findFirstFold(root string, names ...string) (string, bool) {
-	entries, err := os.ReadDir(root)
+	entries, err := xos.ReadDir(root)
 	if err != nil {
 		return "", false
 	}

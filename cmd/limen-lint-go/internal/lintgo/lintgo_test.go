@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"go.farcloser.world/xos"
+
 	"github.com/farcloser/limen/cmd/limen-lint-go/internal/lintgo"
 )
 
@@ -63,7 +65,7 @@ func writeModule(t *testing.T, overlay string) string {
 	t.Helper()
 
 	dir := t.TempDir()
-	if err := os.WriteFile(
+	if err := xos.WriteFile(
 		filepath.Join(dir, "go.mod"),
 		[]byte("module "+moduleAcme+"\n\ngo 1.26\n"),
 		0o600,
@@ -72,7 +74,7 @@ func writeModule(t *testing.T, overlay string) string {
 	}
 
 	if overlay != "" {
-		if err := os.WriteFile(filepath.Join(dir, lintgo.OverlayFile), []byte(overlay), 0o600); err != nil {
+		if err := xos.WriteFile(filepath.Join(dir, lintgo.OverlayFile), []byte(overlay), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -90,7 +92,7 @@ func writeBaseline(t *testing.T, dir, baseline string) {
 		t.Fatal(err)
 	}
 
-	if err := os.WriteFile(path, []byte(baseline), 0o600); err != nil {
+	if err := xos.WriteFile(path, []byte(baseline), 0o600); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -206,7 +208,7 @@ func TestRenderToFile(t *testing.T) {
 		t.Errorf("-o should leave stdout empty, got %q", stdout)
 	}
 
-	data, err := os.ReadFile(out)
+	data, err := xos.ReadFile(out)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -297,7 +299,7 @@ func TestFormattersStopAtAModuleTheLanesEnter(t *testing.T) {
 
 	for _, dir := range []string{"cmd/tool", "internal/checks", "other/module"} {
 		mod := filepath.Join(root, filepath.FromSlash(dir), "go.mod")
-		if err := os.WriteFile(mod, []byte("module "+moduleAcme+"/"+dir+"\n\ngo 1.26\n"), 0o600); err != nil {
+		if err := xos.WriteFile(mod, []byte("module "+moduleAcme+"/"+dir+"\n\ngo 1.26\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -717,7 +719,7 @@ func TestUsage(t *testing.T) {
 func TestBaselineShipped(t *testing.T) {
 	t.Parallel()
 
-	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "..", lintgo.BaselineFile))
+	raw, err := xos.ReadFile(filepath.Join("..", "..", "..", "..", lintgo.BaselineFile))
 	if err != nil {
 		t.Fatal(err)
 	}

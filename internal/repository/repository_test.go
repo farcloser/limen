@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 
+	"go.farcloser.world/xos"
+
 	"github.com/farcloser/limen/internal/repository"
 )
 
@@ -530,7 +532,7 @@ func TestLoad(t *testing.T) {
 	}
 
 	path := filepath.Join(root, repository.File)
-	if err := os.WriteFile(path, []byte(whole), 0o600); err != nil {
+	if err := xos.WriteFile(path, []byte(whole), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -543,7 +545,7 @@ func TestLoad(t *testing.T) {
 		t.Errorf("read %+v", declaration)
 	}
 
-	if err := os.WriteFile(path, []byte("description: A thing\n"), 0o600); err != nil {
+	if err := xos.WriteFile(path, []byte("description: A thing\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 

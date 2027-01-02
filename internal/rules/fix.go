@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"go.farcloser.world/xos"
+
 	"github.com/farcloser/limen"
 	"github.com/farcloser/limen/internal/license"
 )
@@ -484,7 +486,7 @@ func remediateCI(root, rule string, opts FixOptions) Outcome {
 	}
 
 	// #nosec G304 -- a fixed path under the caller-designated repository.
-	data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(pathWorkflowCI)))
+	data, err := xos.ReadFile(filepath.Join(root, filepath.FromSlash(pathWorkflowCI)))
 	if err == nil && usesIn(string(data), reusableVerify) == "" {
 		outcome.Message = pathWorkflowCI + " is the project's own and does not call " + reusableVerify +
 			" yet: realign it by hand (book/mandatory-files.md)"
@@ -709,7 +711,7 @@ func writeFile(root, relPath, content string) error {
 		return err //nolint:wrapcheck // see doc comment.
 	}
 
-	return os.WriteFile(full, []byte(content), filePermissions) //nolint:wrapcheck // see doc comment.
+	return xos.WriteFile(full, []byte(content), filePermissions) //nolint:wrapcheck // see doc comment.
 }
 
 func ensureTrailingNewline(s string) string {

@@ -1,10 +1,11 @@
 package rules_test
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"go.farcloser.world/xos"
 
 	"github.com/farcloser/limen/internal/repository"
 	"github.com/farcloser/limen/internal/rules"
@@ -93,7 +94,7 @@ func TestRepositoryRemediation(t *testing.T) {
 
 	const written = `description: "A \"thing\""` + "\nhomepage: \"https://example.org/thing\"\ntopics:\n  - go\n  - thing\n"
 
-	if data, err := os.ReadFile(filepath.Join(dir, file)); err != nil || string(data) != written {
+	if data, err := xos.ReadFile(filepath.Join(dir, file)); err != nil || string(data) != written {
 		t.Errorf("wrote %q (%v), want %q", data, err, written)
 	}
 
@@ -117,7 +118,7 @@ func TestRepositoryRemediation(t *testing.T) {
 		t.Errorf("a file that is not the shape = %+v, want an advisory naming the line", outcome)
 	}
 
-	if data, err := os.ReadFile(filepath.Join(dir, file)); err != nil || string(data) != broken[file] {
+	if data, err := xos.ReadFile(filepath.Join(dir, file)); err != nil || string(data) != broken[file] {
 		t.Errorf("the file was rewritten: %q (%v)", data, err)
 	}
 

@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"go.farcloser.world/xos"
+
 	"github.com/farcloser/limen/internal/rules"
 )
 
@@ -36,7 +38,7 @@ func TestTracked(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		if err := xos.WriteFile(path, []byte(content), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}

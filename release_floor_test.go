@@ -9,6 +9,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"go.farcloser.world/xos"
 )
 
 // floorTool is the tool the floor is tried on: one every repository is
@@ -42,7 +44,7 @@ func TestReleaseBuildHoldsToolFloor(t *testing.T) {
 	t.Parallel()
 	requireUnix(t)
 
-	own, err := os.ReadFile(toolsGoMod)
+	own, err := xos.ReadFile(toolsGoMod)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +77,7 @@ func TestReleaseBuildHoldsToolFloor(t *testing.T) {
 	}
 
 	behind := pinned.ReplaceAllString(string(own), "${1}"+floorBelow)
-	if err = os.WriteFile(filepath.Join(repo, toolsGoMod), []byte(behind), 0o600); err != nil {
+	if err = xos.WriteFile(filepath.Join(repo, toolsGoMod), []byte(behind), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -102,7 +104,7 @@ func TestReleaseBuildHoldsToolFloor(t *testing.T) {
 		t.Fatalf("a release build's fix should raise the tool to the pin, got: %+v", outcome)
 	}
 
-	calls, err := os.ReadFile(asked)
+	calls, err := xos.ReadFile(asked)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -156,7 +158,7 @@ func copyFile(t *testing.T, from, to string) {
 		t.Fatal(err)
 	}
 
-	data, err := os.ReadFile(from)
+	data, err := xos.ReadFile(from)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,7 +167,7 @@ func copyFile(t *testing.T, from, to string) {
 		t.Fatal(err)
 	}
 
-	if err := os.WriteFile(to, data, info.Mode().Perm()); err != nil {
+	if err := xos.WriteFile(to, data, info.Mode().Perm()); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -188,7 +190,7 @@ fi
 `
 
 	// 0o700: a stub is run.
-	if err := os.WriteFile(filepath.Join(dir, "hermetic"), []byte(script), 0o700); err != nil {
+	if err := xos.WriteFile(filepath.Join(dir, "hermetic"), []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
 

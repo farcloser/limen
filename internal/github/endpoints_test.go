@@ -1,11 +1,12 @@
 package github_test
 
 import (
-	"os"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
+
+	"go.farcloser.world/xos"
 )
 
 // endpointFamily reduces a logged request to the endpoint it belongs to, as
@@ -57,7 +58,7 @@ func TestAuditEndpointFamilies(t *testing.T) {
 		t.Fatalf("audit: %v", err)
 	}
 
-	data, err := os.ReadFile(log)
+	data, err := xos.ReadFile(log)
 	if err != nil {
 		t.Fatal(err)
 	}

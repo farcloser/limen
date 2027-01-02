@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"go.farcloser.world/xos"
 	"go.yaml.in/yaml/v4"
 )
 
@@ -97,7 +98,7 @@ func render(args []string, dir string, stdout, stderr io.Writer) error {
 	}
 
 	// The -o argument is the caller's.
-	if err := os.WriteFile(*out, text, filePermissions); err != nil { // #nosec G304 -- see above.
+	if err := xos.WriteFile(*out, text, filePermissions); err != nil { // #nosec G304 -- see above.
 		return fmt.Errorf("%w: %w", ErrUsage, err)
 	}
 

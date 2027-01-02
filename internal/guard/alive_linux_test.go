@@ -2,8 +2,9 @@ package guard_test
 
 import (
 	"bytes"
-	"os"
 	"strconv"
+
+	"go.farcloser.world/xos"
 )
 
 // alive reports whether a process still runs. A process that ended and that
@@ -24,7 +25,7 @@ func stopped(pid int) bool {
 // stateOf is the kernel's one-letter state of a process, empty when there
 // is none to read.
 func stateOf(pid int) string {
-	stat, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
+	stat, err := xos.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
 	if err != nil {
 		return ""
 	}

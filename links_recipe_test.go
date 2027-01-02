@@ -10,6 +10,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"go.farcloser.world/xos"
 )
 
 // The links lane is one call to anchorite, which decides what a link's
@@ -24,7 +26,7 @@ import (
 func liftRecipe(t *testing.T, module, header string) string {
 	t.Helper()
 
-	data, err := os.ReadFile(filepath.Join(".limen", "just", module))
+	data, err := xos.ReadFile(filepath.Join(".limen", "just", module))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +110,7 @@ func linksRepo(t *testing.T, before, after linkTree) string {
 			t.Fatal(err)
 		}
 
-		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		if err := xos.WriteFile(path, []byte(text), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -133,7 +135,7 @@ func runLinks(t *testing.T, script, repo, base string) (status int, output strin
 	t.Helper()
 
 	stepFile := filepath.Join(t.TempDir(), "links.sh")
-	if err := os.WriteFile(stepFile, []byte(script), 0o600); err != nil {
+	if err := xos.WriteFile(stepFile, []byte(script), 0o600); err != nil {
 		t.Fatal(err)
 	}
 

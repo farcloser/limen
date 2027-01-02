@@ -16,6 +16,8 @@ import (
 	"strings"
 	"testing"
 
+	"go.farcloser.world/xos"
+
 	"github.com/farcloser/limen/internal/rules"
 )
 
@@ -99,13 +101,13 @@ func installStubs() (string, error) {
 		return dir, nil
 	}
 
-	data, err := os.ReadFile(self)
+	data, err := xos.ReadFile(self)
 	if err != nil {
 		return "", err
 	}
 
 	// 0o700, not 0o600: the stub must be executable.
-	if err := os.WriteFile(stub, data, 0o700); err != nil {
+	if err := xos.WriteFile(stub, data, 0o700); err != nil {
 		return "", err
 	}
 
@@ -146,7 +148,7 @@ func runHermeticStub() int {
 		return runGoStub(args[3:])
 	}
 
-	if err := os.WriteFile(filepath.Join(project, ".hermetic", "hermetic.lock"), []byte(stubLock), 0o600); err != nil {
+	if err := xos.WriteFile(filepath.Join(project, ".hermetic", "hermetic.lock"), []byte(stubLock), 0o600); err != nil {
 		fmt.Fprintf(os.Stderr, "hermetic stub: %v\n", err)
 
 		return 1

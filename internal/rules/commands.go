@@ -1,13 +1,14 @@
 package rules
 
 import (
-	"os"
 	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"sort"
 	"strings"
+
+	"go.farcloser.world/xos"
 )
 
 // commandsDir is where a Go repository keeps its main packages, released or
@@ -68,7 +69,7 @@ func commandProblems(root string) commandsVerdict {
 // mainCommands lists the main packages directly under cmd/, as cmd/<name>,
 // sorted.
 func mainCommands(root string) []string {
-	entries, err := os.ReadDir(filepath.Join(root, commandsDir))
+	entries, err := xos.ReadDir(filepath.Join(root, commandsDir))
 	if err != nil {
 		return nil
 	}
@@ -96,7 +97,7 @@ func isMainPackage(dir string) bool {
 			continue
 		}
 
-		data, err := os.ReadFile(file) // #nosec G304 -- a Go file under the caller-designated repository.
+		data, err := xos.ReadFile(file) // #nosec G304 -- a Go file under the caller-designated repository.
 		if err == nil && packageMain.Match(data) {
 			return true
 		}

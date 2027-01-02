@@ -5,9 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"strconv"
 	"syscall"
+
+	"go.farcloser.world/xos"
 )
 
 const (
@@ -30,7 +31,7 @@ const (
 var errStat = errors.New("unreadable stat line")
 
 func (g processGroup) members() ([]int, error) {
-	entries, err := os.ReadDir(procRoot)
+	entries, err := xos.ReadDir(procRoot)
 	if err != nil {
 		return nil, fmt.Errorf("guard: %w", err)
 	}
@@ -128,7 +129,7 @@ func (processGroup) footprint(pid int) (uint64, error) {
 // ended since it was listed has no such file, or one that reads ESRCH.
 func readProc(pid int, name string) ([]byte, error) {
 	// #nosec G304 -- the path is /proc, a process identifier and a fixed name.
-	content, err := os.ReadFile(procRoot + "/" + strconv.Itoa(pid) + "/" + name)
+	content, err := xos.ReadFile(procRoot + "/" + strconv.Itoa(pid) + "/" + name)
 	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ESRCH) {
 		return nil, errGone
 	}

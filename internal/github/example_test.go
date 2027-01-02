@@ -5,11 +5,12 @@ package github_test
 
 import (
 	"maps"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
+
+	"go.farcloser.world/xos"
 
 	"github.com/farcloser/limen/internal/github"
 )
@@ -27,7 +28,7 @@ var referenceEntryRE = regexp.MustCompile(`(?m)^# ([a-z0-9-]+): `)
 func documentedChecks(t *testing.T) map[string]bool {
 	t.Helper()
 
-	page, err := os.ReadFile(filepath.Join("..", "..", "docs", "github.md"))
+	page, err := xos.ReadFile(filepath.Join("..", "..", "docs", "github.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +63,7 @@ func TestReferenceEntriesAreChecks(t *testing.T) {
 	}
 
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, github.OverridePath), []byte(file.String()), 0o600); err != nil {
+	if err := xos.WriteFile(filepath.Join(dir, github.OverridePath), []byte(file.String()), 0o600); err != nil {
 		t.Fatal(err)
 	}
 

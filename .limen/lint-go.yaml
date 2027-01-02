@@ -448,6 +448,8 @@ golangci:
               - "!$test"
             allow:
               - $gostd
+              # What forbidigo sends every program to for its files (below).
+              - go.farcloser.world/xos
               - ${MODULE_PATH}
               # depguard checks one entry per import, the last that sorts at or
               # before it; a sibling module one hyphen longer sorts between the
@@ -506,6 +508,15 @@ golangci:
         forbid:
           - pattern: '^fmt\.Print(ln|f)?$'
             msg: "use structured logging instead"
+          # Every call of os that go.farcloser.world/xos has a namesake for:
+          # the ones that open a file by its path, and Rename. On Windows os
+          # opens a file so that nothing else can rename or remove it while it
+          # is held; one such call in a program undoes what xos gives the rest
+          # of it, a test's included. What os does without holding a file
+          # (Stat, Remove, Mkdir, MkdirTemp) stays os's.
+          - pattern: '^os\.(Open|OpenFile|Create|CreateTemp|ReadFile|WriteFile|ReadDir|Truncate|Rename|OpenRoot|DirFS|CopyFS)$'
+            pkg: '^os$'
+            msg: "call its namesake in go.farcloser.world/xos, which lets another process rename or remove the file on Windows"
         exclude-godoc-examples: true
         analyze-types: true
 

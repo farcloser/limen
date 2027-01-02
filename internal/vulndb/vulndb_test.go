@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 
+	"go.farcloser.world/xos"
+
 	"github.com/farcloser/limen/internal/fetch"
 	"github.com/farcloser/limen/internal/vulndb"
 )
@@ -74,7 +76,7 @@ func TestFetchUnpacksAndReplaces(t *testing.T) {
 	}
 
 	stale := filepath.Join(dir, "stale.json")
-	if err := os.WriteFile(stale, []byte("old"), 0o600); err != nil {
+	if err := xos.WriteFile(stale, []byte("old"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 

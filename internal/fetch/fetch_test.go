@@ -9,12 +9,13 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+
+	"go.farcloser.world/xos"
 
 	"github.com/farcloser/limen/internal/fetch"
 )
@@ -70,7 +71,7 @@ func TestNamesItself(t *testing.T) {
 			t.Errorf("%s: sha256 = %s, want the body's", path, sum)
 		}
 
-		got, err := os.ReadFile(file)
+		got, err := xos.ReadFile(file)
 		if err != nil {
 			t.Fatal(err)
 		}
