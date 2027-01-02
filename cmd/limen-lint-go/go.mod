@@ -7,6 +7,6 @@ module github.com/farcloser/limen/cmd/limen-lint-go
 go 1.27.0
 
 require (
-	go.farcloser.world/xos v1.0.0-rc.3
+	go.farcloser.world/xos v1.0.0-rc.4
 	go.yaml.in/yaml/v4 v4.0.0
 )
