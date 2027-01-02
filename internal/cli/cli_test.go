@@ -88,7 +88,6 @@ func compliantRepo(t *testing.T) string {
 		".hermetic/hermetic.lock": "schema = 1\n",
 		".limen/hermetic.toml":    limen.CanonicalTools,
 		".limen/hermetic.lock":    limen.CanonicalToolsLock,
-		".limen/lychee.toml":      rules.CanonicalLychee,
 		".limen/.yamlfmt":         rules.CanonicalYamlfmt,
 		".limen/.shellcheckrc":    rules.CanonicalShellcheckrc,
 		".github/actions/setup-hermetic/action.yaml":      limen.CanonicalActionSetupHermetic,

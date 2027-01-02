@@ -58,10 +58,9 @@ func compliantFiles() map[string]string {
 		// Every repository declares the Go-built tools the recipes run (the
 		// gotools rule); without a root go.mod, the everywhere set is enough.
 		".limen/tools/go.mod": goModToolsEverywhere,
-		// The canonical tool set, its lock and the lychee config are content-pinned exactly.
+		// The canonical tool set and its lock are content-pinned exactly.
 		".limen/hermetic.toml": limen.CanonicalTools,
 		".limen/hermetic.lock": limen.CanonicalToolsLock,
-		".limen/lychee.toml":   rules.CanonicalLychee,
 		// The workflows are YAML, so the conditional yamlfmt rule fires; satisfy it
 		// with the canonical baseline. The shellcheck config is unconditional.
 		".limen/.yamlfmt":      rules.CanonicalYamlfmt,
@@ -129,7 +128,7 @@ func TestCheckMissingEverything(t *testing.T) {
 	}
 
 	for _, rule := range []string{
-		"git", "readme", "license", "editorconfig", "gitignore", "gitattributes", "agents", "justfile", "tools", "lychee",
+		"git", "readme", "license", "editorconfig", "gitignore", "gitattributes", "agents", "justfile", "tools",
 	} {
 		if findingByRule(findings, rule).OK() {
 			t.Errorf("rule %s unexpectedly passed", rule)
@@ -383,40 +382,6 @@ func TestGitattributesMustMatchExactly(t *testing.T) {
 
 	if f := findingByRule(rules.Check(writeRepo(t, extra), rules.DefaultPolicy()), "gitattributes"); f.OK() {
 		t.Error("a drifted .gitattributes should fail (content-pinned)")
-	}
-}
-
-func TestLycheeMustMatchExactly(t *testing.T) {
-	t.Parallel()
-
-	// The exact canonical passes.
-	if f := findingByRule(rules.Check(writeRepo(t, compliantFiles()), rules.DefaultPolicy()), "lychee"); !f.OK() {
-		t.Errorf("the exact canonical .limen/lychee.toml should pass: %s", f.Message)
-	}
-
-	// The rule is unconditional: a repo without the file fails.
-	missing := compliantFiles()
-	delete(missing, ".limen/lychee.toml")
-
-	if f := findingByRule(rules.Check(writeRepo(t, missing), rules.DefaultPolicy()), "lychee"); f.OK() {
-		t.Error("a missing .limen/lychee.toml should fail")
-	}
-
-	// It is content-pinned: even the canonical plus an extra setting fails — a
-	// project's own exclusions belong in a root .lint-links.toml.
-	extra := compliantFiles()
-
-	extra[".limen/lychee.toml"] = rules.CanonicalLychee + "\ncache = true\n"
-	if f := findingByRule(rules.Check(writeRepo(t, extra), rules.DefaultPolicy()), "lychee"); f.OK() {
-		t.Error("canonical + an extra setting should fail (content-pinned, no extras)")
-	}
-
-	// A root .lint-links.toml is the project's own: its presence changes nothing.
-	own := compliantFiles()
-
-	own[".lint-links.toml"] = "exclude = ['https://example\\.internal/']\n"
-	if f := findingByRule(rules.Check(writeRepo(t, own), rules.DefaultPolicy()), "lychee"); !f.OK() {
-		t.Errorf("a project's own root .lint-links.toml should not affect the rule: %s", f.Message)
 	}
 }
 

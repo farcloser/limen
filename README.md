@@ -42,7 +42,7 @@ pins — they must already be on the system:
 | **bash** (≥ 3.2), **sh**, **awk**, **sed**, **grep**, **find**, **diff**, **cmp**, **getconf**, **ssh-keygen**, and on macOS what signs | the programs of the host the recipes run by name, each named with the one file it is, per operating system, under `[system.<os>]` in [`.limen/hermetic.toml`](./.limen/hermetic.toml). Nothing else of the system is on a recipe's `PATH`. |
 
 Everything else the recipes use — `go`, `just`, and the whole lint/test/release toolbelt
-(`shellcheck`, `golangci-lint`, `yamlfmt`, `lychee`, `jq`, `gotestsum`, `goreleaser`,
+(`shellcheck`, `golangci-lint`, `yamlfmt`, `anchorite`, `jq`, `gotestsum`, `goreleaser`,
 `cosign`, and `limen` itself) — is pinned and installed **by hermetic**, so it is not a manual
 prerequisite; [`.hermetic/hermetic.toml`](./.hermetic/hermetic.toml) and the baseline it
 includes, [`.limen/hermetic.toml`](./.limen/hermetic.toml), are the authoritative list. Every

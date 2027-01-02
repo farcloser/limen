@@ -94,13 +94,6 @@ var CanonicalYamlfmt = limen.CanonicalYamlfmt //nolint:gochecknoglobals // immut
 // carve-outs go in the overlay.
 var CanonicalLintGo = limen.CanonicalLintGo //nolint:gochecknoglobals // immutable alias of embedded canonical data.
 
-// CanonicalLychee is the exact .limen/lychee.toml a repository must carry
-// verbatim: the canonical lychee (link checker) configuration. It is this
-// repo's .limen/lychee.toml, embedded — the rule is content-pinned, so extras
-// are not allowed; a project's own exclusions go in a root .lint-links.toml, which
-// is not checked.
-var CanonicalLychee = limen.CanonicalLycheeToml //nolint:gochecknoglobals // immutable alias of embedded canonical data.
-
 // CanonicalJustfileImport is the one line every repository's root .justfile
 // must carry: the import that mounts the shared baseline. The rest of the
 // root .justfile is the project's own.
@@ -182,7 +175,6 @@ func Check(root string, policy Policy) []Finding {
 		checkAgents(root),
 		checkJustfile(root),
 		checkTools(root),
-		checkLychee(root),
 		checkWorkflows(root, policy),
 		checkRenovate(root, policy),
 		checkSecrets(root),
@@ -522,21 +514,6 @@ func checkAgents(root string) Finding {
 		Path:    agentsName,
 		Message: agentsName + matchesCanonicalMsg + "; " + claudeName + " present",
 	}
-}
-
-// checkLychee content-pins .limen/lychee.toml: the shared link-checker
-// configuration is identical everywhere; a project's own exclusions live in
-// its root .lint-links.toml, which is never judged.
-func checkLychee(root string) Finding {
-	const (
-		rule = "lychee"
-		name = ".limen/lychee.toml"
-	)
-	if f := checkPinned(root, rule, name, CanonicalLychee); f != nil {
-		return *f
-	}
-
-	return Finding{Rule: rule, Status: StatusOK, Path: name, Message: name + matchesCanonicalMsg}
 }
 
 // checkWorkflows verifies the .github surface in its two regimes: the

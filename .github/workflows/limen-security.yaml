@@ -57,15 +57,14 @@ jobs:
       # GitHub for most, whose unauthenticated limit a shared runner address
       # has spent: hermetic takes the job's token through the recipe.
       - name: Scan
-        # The links lane asks api.github.com whether each github.com commit
-        # link exists and hands lychee the token for its own API fallback:
-        # both read-only, both to api.github.com and nowhere else. The job's
-        # token, within contents: read.
+        # The links lane asks GitHub's API for the links to GitHub: read-only,
+        # to the API and nowhere else. The job's token, within contents: read.
         env:
           GH_TOKEN: ${{ github.token }}
           # The commit a pull request starts from, for the links lane: a
-          # link that gets no answer is held to the pull request that adds
-          # it. Empty on the default branch, whose runs hold every link.
+          # link that gets no answer, or that its host will not show, is
+          # held to the pull request that adds it. Empty on the default
+          # branch, whose runs hold every link.
           SECURITY_LINKS_BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
         run: hermetic exec -- just security
 

@@ -375,7 +375,6 @@ func TestRenovatePresetReadsEveryToolOfTheManifests(t *testing.T) {
 	for _, want := range []read{
 		{datasource: "github-tags", depName: "farcloser/limen", tagPrefix: "v"},
 		{datasource: "github-tags", depName: "golang/go", tagPrefix: "go"},
-		{datasource: "github-releases", depName: "lycheeverse/lychee", tagPrefix: "lychee-v"},
 		{datasource: "github-releases", depName: "jqlang/jq", tagPrefix: "jq-"},
 		{datasource: "github-releases", depName: "casey/just", tagPrefix: ""},
 		{datasource: "github-releases", depName: "packcloser/curl", tagPrefix: "v"},

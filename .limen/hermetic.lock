@@ -1,6 +1,52 @@
 # Written by hermetic, from the manifest beside it. Do not edit: `hermetic lock` rewrites it.
 schema = 1
 
+[tools.anchorite]
+version = "0.1.0"
+decision = "sha256:6997a6dd62805339d94f22b586376f3b75b89596842cf5fd74d6996f7cf84af9"
+evidence = ["attestation", "sigstore"]
+provenance = true
+
+[tools.anchorite.platforms."darwin/arm64"]
+url = "https://github.com/farcloser/anchorite/releases/download/v0.1.0/anchorite_0.1.0_darwin_arm64.tar.gz"
+digest = "sha256:349f3007a6cb04d3819f6a37eb885b899e6b83541b0bdf63f4bb02a2a842f38a"
+size = 3699192
+unpack = "tar.gz"
+tree = "sha256:97242e7e043fdb4f0845ed0d06564c491c2fd95c55e4d079de0d9114601f7662"
+provides = { anchorite = "anchorite" }
+
+[tools.anchorite.platforms."linux/amd64"]
+url = "https://github.com/farcloser/anchorite/releases/download/v0.1.0/anchorite_0.1.0_linux_amd64.tar.gz"
+digest = "sha256:c021e37ca35620e088ee185222ba3ea3d55f7e01a8324d6630d15cb763e45210"
+size = 4148172
+unpack = "tar.gz"
+tree = "sha256:a53d1711dbf8f03d469346c8e8c7f545a4d6cad3db17f3d6ca5f045b8795aefc"
+provides = { anchorite = "anchorite" }
+
+[tools.anchorite.platforms."linux/arm64"]
+url = "https://github.com/farcloser/anchorite/releases/download/v0.1.0/anchorite_0.1.0_linux_arm64.tar.gz"
+digest = "sha256:a01d9b73f676a77bc4babea74a75c73f3fe63a91fbc62a2270ff425ac108b4ff"
+size = 3760842
+unpack = "tar.gz"
+tree = "sha256:1c31b4d1f2f5134dcd85c7f62afe7a7981902309476122ea054f1dfd5c2e249c"
+provides = { anchorite = "anchorite" }
+
+[tools.anchorite.platforms."windows/amd64"]
+url = "https://github.com/farcloser/anchorite/releases/download/v0.1.0/anchorite_0.1.0_windows_amd64.tar.gz"
+digest = "sha256:43fcfe8d5a7e270e3fda6037d1ecaf7a48abb7f4d3c7f40b96bac79a94bfab12"
+size = 4049767
+unpack = "tar.gz"
+tree = "sha256:3537cc3c55e87d55dc3b3821f89b4553da5536d5aec31ceb7b850df29b054ff7"
+provides = { anchorite = "anchorite.exe" }
+
+[tools.anchorite.platforms."windows/arm64"]
+url = "https://github.com/farcloser/anchorite/releases/download/v0.1.0/anchorite_0.1.0_windows_arm64.tar.gz"
+digest = "sha256:d7feede81c59d8ed6930e186723731e534e5a9b8d4563b9f77cdb3bf952b6a90"
+size = 3613523
+unpack = "tar.gz"
+tree = "sha256:d68e23601733d0d4f920ddb89ea321a8df78cdc9402081c1a238bb8d40175e60"
+provides = { anchorite = "anchorite.exe" }
+
 [tools.cli]
 version = "2.108.0"
 decision = "sha256:e3e3c7bb219919564bde646ee49235c7b1d81e84f810912abfc977d2d7bac4c6"
@@ -370,50 +416,6 @@ size = 2298278
 unpack = "zip"
 tree = "sha256:f0f5bbdca89822b2da403ea9c08a9797cb36a9181981a2db9948ad9ed6be50f5"
 provides = { just = "just.exe" }
-
-[tools.lychee]
-version = "0.24.2"
-decision = "sha256:8d4f738cb0e5173d0be3eb7768109a3c6f5138fadf817b20c00bc220ca7d1f20"
-
-[tools.lychee.platforms."darwin/arm64"]
-url = "https://github.com/lycheeverse/lychee/releases/download/lychee-v0.24.2/lychee-aarch64-apple-darwin.tar.gz"
-digest = "sha256:c9d3740ea2d891854d37116c9fba840f37b6e7c89d330e7db84ac333631c4977"
-size = 6992530
-unpack = "tar.gz"
-tree = "sha256:3410db9de07f8f057154082dc2c5fcaf008e677ca19a5db249103743fdbe18b3"
-provides = { lychee = "lychee-aarch64-apple-darwin/lychee" }
-
-[tools.lychee.platforms."linux/amd64"]
-url = "https://github.com/lycheeverse/lychee/releases/download/lychee-v0.24.2/lychee-x86_64-unknown-linux-musl.tar.gz"
-digest = "sha256:73657a111819a30c47c08352896796f23d64e4eb2b3ed39b6d32149241566fc5"
-size = 7705781
-unpack = "tar.gz"
-tree = "sha256:5ee7a2d93773c27c79d4fbfff45bdf787275df983b3bf76eea628d4c06e14808"
-provides = { lychee = "lychee-x86_64-unknown-linux-musl/lychee" }
-
-[tools.lychee.platforms."linux/arm64"]
-url = "https://github.com/lycheeverse/lychee/releases/download/lychee-v0.24.2/lychee-aarch64-unknown-linux-musl.tar.gz"
-digest = "sha256:5d0b0e3aeab240f41920c633a6eaf97599be6eedda034b36e858ede7dba5e535"
-size = 6962068
-unpack = "tar.gz"
-tree = "sha256:99679bc67ec57981d0cbcb1c724680cc552a371bb5be4aebf0adc049a8bef5dd"
-provides = { lychee = "lychee-aarch64-unknown-linux-musl/lychee" }
-
-[tools.lychee.platforms."windows/amd64"]
-url = "https://github.com/lycheeverse/lychee/releases/download/lychee-v0.24.2/lychee-x86_64-pc-windows-msvc.zip"
-digest = "sha256:32975d1493ee1a975d6bb41e4fb56fe419cb442ded628bb772ba2e614acfacad"
-size = 6868524
-unpack = "zip"
-tree = "sha256:7c4380fb9b8ef6a2b2f9dc5b57ec945e89239fd4c359bfcef8ec483d58f1162e"
-provides = { lychee = "lychee-x86_64-pc-windows-msvc/lychee.exe" }
-
-[tools.lychee.platforms."windows/arm64"]
-url = "https://github.com/lycheeverse/lychee/releases/download/lychee-v0.24.2/lychee-x86_64-pc-windows-msvc.zip"
-digest = "sha256:32975d1493ee1a975d6bb41e4fb56fe419cb442ded628bb772ba2e614acfacad"
-size = 6868524
-unpack = "zip"
-tree = "sha256:7c4380fb9b8ef6a2b2f9dc5b57ec945e89239fd4c359bfcef8ec483d58f1162e"
-provides = { lychee = "lychee-x86_64-pc-windows-msvc/lychee.exe" }
 
 [tools.openssh]
 version = "10.7.2"

@@ -516,54 +516,6 @@ func TestFixGitattributes(t *testing.T) {
 	}
 }
 
-func TestFixLychee(t *testing.T) {
-	t.Parallel()
-
-	// Missing .limen/lychee.toml -> created from the canonical (unconditional rule).
-	dir := writeRepo(t, nil)
-
-	o := outcomeFor(rules.Fix(t.Context(), dir, bootstrapOpts()), "lychee")
-	if o.Action != rules.ActionCreated {
-		t.Fatalf("lychee action = %s, want created", o.Action)
-	}
-
-	data, _ := os.ReadFile(filepath.Join(dir, ".limen", "lychee.toml"))
-	if string(data) != rules.CanonicalLychee {
-		t.Error("created .limen/lychee.toml does not equal the canonical")
-	}
-
-	// Drifted -> overwritten to the canonical exactly (content-pinned: a local
-	// addition is not preserved; project exclusions belong in a root lychee.toml).
-	drifted := writeRepo(t, map[string]string{
-		".limen/lychee.toml": rules.CanonicalLychee + "\ncache = true\n",
-	})
-	if o := outcomeFor(
-		rules.Fix(t.Context(), drifted, bootstrapOpts()),
-		"lychee",
-	); o.Action != rules.ActionOverwrote {
-		t.Fatalf("lychee action = %s, want overwrote", o.Action)
-	}
-
-	data, _ = os.ReadFile(filepath.Join(drifted, ".limen", "lychee.toml"))
-	if string(data) != rules.CanonicalLychee {
-		t.Errorf("lychee config was not reset to the canonical exactly:\n%s", data)
-	}
-
-	if f := findingByRule(rules.Check(drifted, rules.DefaultPolicy()), "lychee"); !f.OK() {
-		t.Errorf("lychee should pass after overwrite: %s", f.Message)
-	}
-
-	// A project's own root .lint-links.toml is never touched.
-	own := "exclude = ['https://example\\.internal/']\n"
-	withOwn := writeRepo(t, map[string]string{".lint-links.toml": own})
-	rules.Fix(t.Context(), withOwn, bootstrapOpts())
-
-	data, _ = os.ReadFile(filepath.Join(withOwn, ".lint-links.toml"))
-	if string(data) != own {
-		t.Error("fix modified the project's own root .lint-links.toml")
-	}
-}
-
 func TestFixCreatesMissingShellcheck(t *testing.T) {
 	t.Parallel()
 

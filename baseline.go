@@ -47,14 +47,6 @@ var CanonicalShellcheckrc string
 //go:embed .limen/.yamlfmt
 var CanonicalYamlfmt string
 
-// CanonicalLycheeToml is the repository's .limen/lychee.toml — the canonical
-// lychee (link checker) configuration every repository must carry. Per-project
-// exclusions go in a root .lint-links.toml, which limen neither pins nor checks.
-// See book/mandatory-files.md.
-//
-//go:embed .limen/lychee.toml
-var CanonicalLycheeToml string
-
 // CanonicalLintGo is the repository's .limen/lint-go.yaml — the Go lint
 // baseline every Go module must carry verbatim; limen-lint-go reads it from
 // the tree and renders it with the project's root .lint-go.yaml. See
